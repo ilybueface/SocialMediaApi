@@ -29,10 +29,24 @@ from django.utils import timezone
 from drf_spectacular.utils import extend_schema, OpenApiResponse
 from datetime import timedelta
 from .tasks import send_user_notification
+from .throttles import ActionScopedThrottleMixin
+from rest_framework.throttling import ScopedRateThrottle
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 
-class PostViewSet(viewsets.ModelViewSet):
+class ThrottledTokenObtainPairView(TokenObtainPairView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "login"
+
+
+class ThrottledTokenRefreshView(TokenRefreshView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "token_refresh"
+
+
+class PostViewSet(ActionScopedThrottleMixin, viewsets.ModelViewSet):
     queryset = Post.objects.all().select_related("author")
+    throttle_scopes = {"create": "posts", "like": "likes", "unlike": "likes"}
     serializer_class = PostSerializers
     pagination_class = CustomPagination
     ordering_fields = ["posted_time", "likes_count"]
@@ -115,8 +129,13 @@ class PostViewSet(viewsets.ModelViewSet):
         return [IsAuthenticated(), IsAuthorOrUser()]
 
 
-class UserViewSet(viewsets.ModelViewSet):
+class UserViewSet(ActionScopedThrottleMixin, viewsets.ModelViewSet):
     queryset = CustomUser.objects.all()
+    throttle_scopes = {
+        "create": "register",
+        "follow": "follows",
+        "unfollow": "follows",
+    }
     serializer_class = CustomSerializers
     permission_classes = []
 
@@ -189,8 +208,9 @@ class UserViewSet(viewsets.ModelViewSet):
         return [IsAuthenticated(), IsSelfOrReadOnly()]
 
 
-class CommentViewSet(viewsets.ModelViewSet):
+class CommentViewSet(ActionScopedThrottleMixin, viewsets.ModelViewSet):
     queryset = Comment.objects.all().select_related("user")
+    throttle_scopes = {"create": "comments"}
     serializer_class = CommentSerializers
     filterset_fields = ["post"]
     permission_classes = [IsAuthenticated, IsAuthorOrUser]
@@ -205,8 +225,9 @@ class CommentViewSet(viewsets.ModelViewSet):
         serializer.save(user=self.request.user)
 
 
-class StoryViewSet(viewsets.ModelViewSet):
+class StoryViewSet(ActionScopedThrottleMixin, viewsets.ModelViewSet):
     queryset = Story.objects.all().select_related("author")
+    throttle_scopes = {"create": "stories"}
     serializer_class = StorySerializers
     permission_classes = []
 

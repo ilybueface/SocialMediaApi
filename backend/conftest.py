@@ -60,3 +60,13 @@ def force_eager_celery(settings):
     """
     settings.CELERY_TASK_ALWAYS_EAGER = True
     settings.CELERY_TASK_EAGER_PROPAGATES = True
+
+
+@pytest.fixture(autouse=True)
+def clear_throttle_cache():
+    """Throttle counters are stored in the cache; reset them between tests."""
+    from django.core.cache import cache
+
+    cache.clear()
+    yield
+    cache.clear()

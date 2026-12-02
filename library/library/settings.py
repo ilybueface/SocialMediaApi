@@ -114,6 +114,35 @@ REST_FRAMEWORK = {
         "rest_framework.filters.OrderingFilter",
     ],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.AnonRateThrottle",
+        "rest_framework.throttling.UserRateThrottle",
+    ],
+    "DEFAULT_THROTTLE_RATES": {
+        # global limits
+        "anon": os.getenv("THROTTLE_ANON", "100/hour"),
+        "user": os.getenv("THROTTLE_USER", "1000/hour"),
+        # auth
+        "login": "10/minute",
+        "token_refresh": "30/minute",
+        "register": "5/hour",
+        # content creation
+        "posts": "30/hour",
+        "stories": "30/hour",
+        "comments": "60/hour",
+        # interactions
+        "likes": "60/minute",
+        "follows": "30/minute",
+    },
+}
+
+# Throttle counters live in the cache. Redis is shared between gunicorn
+# workers, so limits are enforced consistently across processes.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": os.environ.get("CACHE_URL", "redis://redis:6379/1"),
+    }
 }
 
 SPECTACULAR_SETTINGS = {

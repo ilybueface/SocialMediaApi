@@ -10,3 +10,10 @@ if "LOGGING" in globals():
 
     if "handlers" in LOGGING and "telegram" in LOGGING["handlers"]:
         del LOGGING["handlers"]["telegram"]
+
+# Tests run without Redis: keep throttle counters in process memory.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+    }
+}

@@ -124,6 +124,24 @@ When a user publishes a post, **the web server immediately returns a success res
 * *Note on reliability:* Under default Celery settings, tasks are acknowledged immediately upon receipt. This setup specifically protects against web server (Django) crashes while tasks are waiting in the queue, but does not guarantee delivery if the Celery worker process itself is abruptly terminated mid-execution.
 
 
+## Rate limiting (throttling)
+
+The API uses DRF throttling. Counters are stored in Redis (`CACHE_URL`, default `redis://redis:6379/1`), so limits are shared between all gunicorn workers. When a limit is exceeded the API returns `429 Too Many Requests` with a `Retry-After` header.
+
+| Scope | Applies to | Limit |
+|---|---|---|
+| `anon` | any unauthenticated request | 100/hour (`THROTTLE_ANON`) |
+| `user` | any authenticated request | 1000/hour (`THROTTLE_USER`) |
+| `login` | `POST /api/token/` | 10/minute |
+| `token_refresh` | `POST /api/token/refresh/` | 30/minute |
+| `register` | `POST /backend/user/` | 5/hour |
+| `posts` / `stories` | creating posts / stories | 30/hour |
+| `comments` | creating comments | 60/hour |
+| `likes` | like / unlike | 60/minute |
+| `follows` | follow / unfollow | 30/minute |
+
+Limits are configured in `REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]` in `settings.py`.
+
 ## API Endpoints
 
 | Method | Endpoint                     | Description                          |
