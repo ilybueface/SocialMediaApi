@@ -30,6 +30,14 @@ jobs:
           tags: |
             ghcr.io/ilybueface/socialmediaapi:latest
             ghcr.io/ilybueface/socialmediaapi:${{ github.sha }}
+      - name: Build and Push frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend/
+          push: true
+          tags: |
+            ghcr.io/ilybueface/socialmediaapi-frontend:latest
+            ghcr.io/ilybueface/socialmediaapi-frontend:${{ github.sha }}
       - name: Build And Push telegram bot
         uses: docker/build-push-action@v6
         with:
@@ -58,4 +66,5 @@ jobs:
             git pull
             docker pull ghcr.io/ilybueface/socialmediaapi:latest
             docker pull ghcr.io/ilybueface/socialmediaapi-bot:latest
+            docker pull ghcr.io/ilybueface/socialmediaapi-frontend:latest
             docker compose -f docker-compose.prod.yml up -d --force-recreate 
