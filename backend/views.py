@@ -24,6 +24,7 @@ from rest_framework.decorators import action
 from rest_framework import viewsets
 from rest_framework.response import Response
 from rest_framework import status
+from rest_framework.exceptions import ValidationError
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema, OpenApiResponse
@@ -116,8 +117,10 @@ class PostViewSet(ActionScopedThrottleMixin, viewsets.ModelViewSet):
             following_ids = Follow.objects.filter(
                 follower=self.request.user
             ).values_list("following", flat=True)
-            return Post.objects.filter(author__in=following_ids).annotate(
-                likes_count=Count("like")
+            return (
+                Post.objects.filter(author__in=following_ids)
+                .annotate(likes_count=Count("like"))
+                .order_by("-posted_time", "-id")
             )
         return Post.objects.all()
 
@@ -222,6 +225,13 @@ class CommentViewSet(ActionScopedThrottleMixin, viewsets.ModelViewSet):
         return Comment.objects.all()
 
     def perform_create(self, serializer):
+        post_pk = self.kwargs.get("post_pk")
+        if post_pk:
+            post = get_object_or_404(Post, pk=post_pk)
+            serializer.save(user=self.request.user, post=post)
+            return
+        if "post" not in serializer.validated_data:
+            raise ValidationError({"post": "This field is required."})
         serializer.save(user=self.request.user)
 
 

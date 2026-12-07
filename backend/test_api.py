@@ -1,5 +1,5 @@
 import pytest
-from .models import CustomUser, Post, Follow, Story, Like
+from .models import CustomUser, Post, Follow, Story, Like, Comment, Favorite
 from rest_framework.test import APIClient
 from django.utils import timezone
 from datetime import timedelta
@@ -239,3 +239,449 @@ def test_like_is_throttled_per_user(user, auth_client, monkeypatch):
     assert auth_client.post(url + "like/").status_code == 201
     assert auth_client.delete(url + "unlike/").status_code == 204
     assert auth_client.post(url + "like/").status_code == 429
+
+
+@pytest.mark.django_db
+def test_follow_user_creates_follow(user, second_user, auth_client):
+    response = auth_client.post(f"/backend/user/{second_user.id}/follow/")
+
+    assert response.status_code == 201
+    assert Follow.objects.filter(follower=user, following=second_user).exists()
+
+
+@pytest.mark.django_db
+def test_follow_self_is_forbidden(user, auth_client):
+    response = auth_client.post(f"/backend/user/{user.id}/follow/")
+
+    assert response.status_code == 400
+    assert not Follow.objects.filter(follower=user, following=user).exists()
+
+
+@pytest.mark.django_db
+def test_double_follow(user, second_user, auth_client):
+    url = f"/backend/user/{second_user.id}/follow/"
+
+    assert auth_client.post(url).status_code == 201
+    assert auth_client.post(url).status_code == 400
+    assert Follow.objects.filter(follower=user, following=second_user).count() == 1
+
+
+@pytest.mark.django_db
+def test_unfollow_removes_follow(user, second_user, auth_client):
+    Follow.objects.create(follower=user, following=second_user)
+
+    response = auth_client.delete(f"/backend/user/{second_user.id}/unfollow/")
+
+    assert response.status_code == 204
+    assert not Follow.objects.filter(follower=user, following=second_user).exists()
+
+
+@pytest.mark.django_db
+def test_unfollow_without_follow_returns_404(second_user, auth_client):
+    response = auth_client.delete(f"/backend/user/{second_user.id}/unfollow/")
+
+    assert response.status_code == 404
+
+
+@pytest.mark.django_db
+def test_unlike_without_like_returns_404(user, auth_client):
+    post = Post.objects.create(author=user, text="no likes")
+
+    response = auth_client.delete(f"/backend/post/{post.id}/unlike/")
+
+    assert response.status_code == 404
+
+
+@pytest.mark.django_db
+def test_story_view_counted_once(user, second_user, second_auth_client):
+    story = Story.objects.create(author=user, text="story")
+    url = f"/backend/story/{story.id}/story_view/"
+
+    assert second_auth_client.post(url).status_code == 201
+    assert second_auth_client.post(url).status_code == 400
+
+    response = second_auth_client.get(f"/backend/story/{story.id}/")
+    assert response.data["view_count"] == 1
+
+
+@pytest.mark.django_db
+def test_create_nested_comment_sets_current_user(user, second_user, second_auth_client):
+    post = Post.objects.create(author=user, text="post")
+
+    response = second_auth_client.post(
+        f"/backend/post/{post.id}/comments/",
+        {"text": "nice", "post": post.id},
+        format="json",
+    )
+
+    assert response.status_code == 201
+    assert response.data["user"] == second_user.id
+
+    list_response = second_auth_client.get(f"/backend/post/{post.id}/comments/")
+    assert [c["id"] for c in list_response.data] == [response.data["id"]]
+
+
+@pytest.mark.django_db
+def test_delete_foreign_comment_is_forbidden(user, second_user, second_auth_client):
+    post = Post.objects.create(author=user, text="post")
+    comment = Comment.objects.create(post=post, user=user, text="mine")
+
+    response = second_auth_client.delete(f"/backend/comment/{comment.id}/")
+
+    assert response.status_code == 403
+    assert Comment.objects.filter(id=comment.id).exists()
+
+
+@pytest.mark.django_db
+def test_user_can_edit_only_own_profile(user, second_user, auth_client):
+    own = auth_client.patch(
+        f"/backend/user/{user.id}/", {"bio": "my bio"}, format="json"
+    )
+    foreign = auth_client.patch(
+        f"/backend/user/{second_user.id}/", {"bio": "hacked"}, format="json"
+    )
+
+    assert own.status_code == 200
+    assert foreign.status_code == 403
+
+    user.refresh_from_db()
+    second_user.refresh_from_db()
+    assert user.bio == "my bio"
+    assert second_user.bio == ""
+
+
+@pytest.mark.django_db
+def test_obtain_token_with_valid_credentials(user):
+    response = APIClient().post(
+        "/api/token/", {"username": "test", "password": "test1234"}
+    )
+
+    assert response.status_code == 200
+    assert "access" in response.data
+    assert "refresh" in response.data
+
+
+@pytest.mark.django_db
+def test_refresh_token_returns_new_access(user):
+    client = APIClient()
+    tokens = client.post(
+        "/api/token/", {"username": "test", "password": "test1234"}
+    ).data
+
+    response = client.post("/api/token/refresh/", {"refresh": tokens["refresh"]})
+
+    assert response.status_code == 200
+    assert "access" in response.data
+
+
+@pytest.mark.django_db
+def test_invalid_access_token_is_rejected():
+    client = APIClient()
+    client.credentials(HTTP_AUTHORIZATION="Bearer not-a-real-token")
+
+    response = client.get("/backend/post/")
+
+    assert response.status_code == 401
+
+
+@pytest.mark.django_db
+def test_retrieve_post_without_following_author(user, second_auth_client):
+    post = Post.objects.create(author=user, text="public")
+
+    response = second_auth_client.get(f"/backend/post/{post.id}/")
+
+    assert response.status_code == 200
+    assert response.data["text"] == "public"
+
+
+@pytest.mark.django_db
+def test_author_can_update_own_post(user, auth_client):
+    post = Post.objects.create(author=user, text="old")
+
+    response = auth_client.patch(
+        f"/backend/post/{post.id}/", {"text": "new"}, format="json"
+    )
+
+    assert response.status_code == 200
+    post.refresh_from_db()
+    assert post.text == "new"
+
+
+@pytest.mark.django_db
+def test_foreign_user_cannot_update_post(user, second_auth_client):
+    post = Post.objects.create(author=user, text="old")
+
+    response = second_auth_client.patch(
+        f"/backend/post/{post.id}/", {"text": "hacked"}, format="json"
+    )
+
+    assert response.status_code == 403
+    post.refresh_from_db()
+    assert post.text == "old"
+
+
+@pytest.mark.django_db
+def test_author_can_delete_own_post(user, auth_client):
+    post = Post.objects.create(author=user, text="bye")
+
+    response = auth_client.delete(f"/backend/post/{post.id}/")
+
+    assert response.status_code == 204
+    assert not Post.objects.filter(id=post.id).exists()
+
+
+@pytest.mark.django_db
+def test_like_nonexistent_post_returns_404(auth_client):
+    response = auth_client.post("/backend/post/999999/like/")
+
+    assert response.status_code == 404
+
+
+@pytest.mark.django_db
+def test_unlike_removes_like(user, auth_client):
+    post = Post.objects.create(author=user, text="liked")
+    Like.objects.create(post=post, user=user)
+
+    response = auth_client.delete(f"/backend/post/{post.id}/unlike/")
+
+    assert response.status_code == 204
+    assert not Like.objects.filter(post=post, user=user).exists()
+
+
+@pytest.mark.django_db
+def test_feed_contains_likes_count(user, second_user, auth_client):
+    Follow.objects.create(follower=user, following=second_user)
+    post = Post.objects.create(author=second_user, text="popular")
+    Like.objects.create(post=post, user=user)
+    Like.objects.create(post=post, user=second_user)
+
+    response = auth_client.get("/backend/post/")
+
+    assert response.data["results"][0]["likes_count"] == 2
+
+
+@pytest.mark.django_db
+def test_feed_ordering_by_likes_count(user, second_user, auth_client):
+    Follow.objects.create(follower=user, following=second_user)
+    unpopular = Post.objects.create(author=second_user, text="a")
+    popular = Post.objects.create(author=second_user, text="b")
+    Like.objects.create(post=popular, user=user)
+
+    response = auth_client.get("/backend/post/?ordering=-likes_count")
+
+    ids = [p["id"] for p in response.data["results"]]
+    assert ids == [popular.id, unpopular.id]
+
+
+@pytest.mark.django_db
+def test_feed_search_by_text(user, second_user, auth_client):
+    Follow.objects.create(follower=user, following=second_user)
+    match = Post.objects.create(author=second_user, text="django tips")
+    Post.objects.create(author=second_user, text="cooking")
+
+    response = auth_client.get("/backend/post/?search=django")
+
+    ids = [p["id"] for p in response.data["results"]]
+    assert ids == [match.id]
+
+
+@pytest.mark.django_db
+def test_page_size_is_capped(user, second_user, auth_client):
+    Follow.objects.create(follower=user, following=second_user)
+    Post.objects.bulk_create([Post(author=second_user, text=str(i)) for i in range(35)])
+
+    response = auth_client.get("/backend/post/?page_size=100")
+
+    assert response.data["count"] == 35
+    assert len(response.data["results"]) == 30
+
+
+@pytest.mark.django_db
+def test_follow_nonexistent_user_returns_404(auth_client):
+    response = auth_client.post("/backend/user/999999/follow/")
+
+    assert response.status_code == 404
+
+
+@pytest.mark.django_db
+def test_user_detail_contains_following_count(user, second_user, auth_client):
+    Follow.objects.create(follower=user, following=second_user)
+
+    response = auth_client.get(f"/backend/user/{user.id}/")
+
+    assert response.data["following_count"] == 1
+    assert response.data["followers_count"] == 0
+
+
+@pytest.mark.django_db
+def test_foreign_user_cannot_delete_story(user, second_auth_client):
+    story = Story.objects.create(author=user, text="mine")
+
+    response = second_auth_client.delete(f"/backend/story/{story.id}/")
+
+    assert response.status_code == 403
+    assert Story.objects.filter(id=story.id).exists()
+
+
+@pytest.mark.django_db
+def test_view_expired_story_returns_404(user, second_auth_client):
+    story = Story.objects.create(author=user, text="old")
+    Story.objects.filter(id=story.id).update(
+        created_at=timezone.now() - timedelta(hours=25)
+    )
+
+    response = second_auth_client.post(f"/backend/story/{story.id}/story_view/")
+
+    assert response.status_code == 404
+
+
+@pytest.mark.django_db
+def test_comments_filter_by_post(user, auth_client):
+    post_a = Post.objects.create(author=user, text="a")
+    post_b = Post.objects.create(author=user, text="b")
+    comment_a = Comment.objects.create(post=post_a, user=user, text="on a")
+    Comment.objects.create(post=post_b, user=user, text="on b")
+
+    response = auth_client.get(f"/backend/comment/?post={post_a.id}")
+
+    assert [c["id"] for c in response.data] == [comment_a.id]
+
+
+@pytest.mark.django_db
+def test_create_favorite_sets_current_user(user, second_user, auth_client):
+    post = Post.objects.create(author=second_user, text="save me")
+
+    response = auth_client.post(
+        "/backend/favorite/", {"post_id": post.id}, format="json"
+    )
+
+    assert response.status_code == 201
+    assert response.data["post"]["id"] == post.id
+    assert Favorite.objects.filter(user=user, post=post).exists()
+
+
+@pytest.mark.django_db
+def test_favorites_list_contains_only_own(user, second_user, auth_client):
+    post = Post.objects.create(author=user, text="post")
+    own = Favorite.objects.create(user=user, post=post)
+    Favorite.objects.create(user=second_user, post=post)
+
+    response = auth_client.get("/backend/favorite/")
+
+    assert [f["id"] for f in response.data] == [own.id]
+
+
+@pytest.mark.django_db
+def test_register_user_can_obtain_token():
+    client = APIClient()
+
+    response = client.post(
+        "/backend/user/",
+        {"username": "newbie", "password": "Str0ngPass!word"},
+        format="json",
+    )
+
+    assert response.status_code == 201
+    assert "password" not in response.data
+    assert CustomUser.objects.get(username="newbie").check_password("Str0ngPass!word")
+
+    token_response = client.post(
+        "/api/token/", {"username": "newbie", "password": "Str0ngPass!word"}
+    )
+    assert token_response.status_code == 200
+
+
+@pytest.mark.django_db
+def test_register_without_password_fails():
+    response = APIClient().post("/backend/user/", {"username": "nopass"}, format="json")
+
+    assert response.status_code == 400
+    assert "password" in response.data
+    assert not CustomUser.objects.filter(username="nopass").exists()
+
+
+@pytest.mark.django_db
+def test_register_with_weak_password_fails():
+    response = APIClient().post(
+        "/backend/user/", {"username": "weak", "password": "123"}, format="json"
+    )
+
+    assert response.status_code == 400
+    assert not CustomUser.objects.filter(username="weak").exists()
+
+
+@pytest.mark.django_db
+def test_update_own_password(user, auth_client):
+    response = auth_client.patch(
+        f"/backend/user/{user.id}/",
+        {"password": "An0therStr0ng!pass"},
+        format="json",
+    )
+
+    assert response.status_code == 200
+    user.refresh_from_db()
+    assert user.check_password("An0therStr0ng!pass")
+
+
+@pytest.mark.django_db
+def test_double_favorite_returns_400(user, auth_client):
+    post = Post.objects.create(author=user, text="fav")
+    url = "/backend/favorite/"
+
+    assert auth_client.post(url, {"post_id": post.id}, format="json").status_code == 201
+    assert auth_client.post(url, {"post_id": post.id}, format="json").status_code == 400
+    assert Favorite.objects.filter(user=user, post=post).count() == 1
+
+
+@pytest.mark.django_db
+def test_favorite_nonexistent_post_returns_400(auth_client):
+    response = auth_client.post(
+        "/backend/favorite/", {"post_id": 999999}, format="json"
+    )
+
+    assert response.status_code == 400
+
+
+@pytest.mark.django_db
+def test_nested_comment_uses_post_from_url(user, auth_client):
+    url_post = Post.objects.create(author=user, text="url")
+    other_post = Post.objects.create(author=user, text="other")
+
+    response = auth_client.post(
+        f"/backend/post/{url_post.id}/comments/",
+        {"text": "hi", "post": other_post.id},
+        format="json",
+    )
+
+    assert response.status_code == 201
+    assert response.data["post"] == url_post.id
+    assert not Comment.objects.filter(post=other_post).exists()
+
+
+@pytest.mark.django_db
+def test_nested_comment_without_post_in_body(user, auth_client):
+    post = Post.objects.create(author=user, text="post")
+
+    response = auth_client.post(
+        f"/backend/post/{post.id}/comments/", {"text": "hi"}, format="json"
+    )
+
+    assert response.status_code == 201
+    assert response.data["post"] == post.id
+
+
+@pytest.mark.django_db
+def test_nested_comment_on_nonexistent_post_returns_404(auth_client):
+    response = auth_client.post(
+        "/backend/post/999999/comments/", {"text": "hi"}, format="json"
+    )
+
+    assert response.status_code == 404
+
+
+@pytest.mark.django_db
+def test_comment_without_post_returns_400(auth_client):
+    response = auth_client.post("/backend/comment/", {"text": "hi"}, format="json")
+
+    assert response.status_code == 400
+    assert "post" in response.data

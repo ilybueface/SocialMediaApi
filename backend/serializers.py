@@ -7,18 +7,26 @@ from .models import (
     Story,
     Favorite,
 )
+from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 
 
 class CustomSerializers(serializers.ModelSerializer):
     followers_count = serializers.IntegerField(read_only=True)
     following_count = serializers.IntegerField(read_only=True)
+    password = serializers.CharField(
+        write_only=True,
+        required=False,
+        validators=[validate_password],
+        style={"input_type": "password"},
+    )
 
     class Meta:
         model = CustomUser
         fields = [
             "id",
             "username",
+            "password",
             "first_name",
             "last_name",
             "bio",
@@ -27,6 +35,22 @@ class CustomSerializers(serializers.ModelSerializer):
             "followers_count",
             "following_count",
         ]
+
+    def validate(self, attrs):
+        if self.instance is None and not attrs.get("password"):
+            raise serializers.ValidationError({"password": "This field is required."})
+        return attrs
+
+    def create(self, validated_data):
+        return CustomUser.objects.create_user(**validated_data)
+
+    def update(self, instance, validated_data):
+        password = validated_data.pop("password", None)
+        instance = super().update(instance, validated_data)
+        if password:
+            instance.set_password(password)
+            instance.save(update_fields=["password"])
+        return instance
 
 
 class PostSerializers(serializers.ModelSerializer):
@@ -84,6 +108,7 @@ class CommentSerializers(serializers.ModelSerializer):
             "text",
             "created_at",
         ]
+        extra_kwargs = {"post": {"required": False}}
 
 
 class StorySerializers(serializers.ModelSerializer):
@@ -116,3 +141,14 @@ class FavoriteSerializers(serializers.ModelSerializer):
             "post_id",
             "added_at",
         ]
+
+    def validate_post_id(self, value):
+        if not Post.objects.filter(id=value).exists():
+            raise serializers.ValidationError("Post not found.")
+        return value
+
+    def validate(self, attrs):
+        user = self.context["request"].user
+        if Favorite.objects.filter(user=user, post_id=attrs["post_id"]).exists():
+            raise serializers.ValidationError("This post is already in your favorites.")
+        return attrs
