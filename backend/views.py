@@ -19,11 +19,12 @@ from .pagination import CustomPagination
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from .permissions import IsAuthorOrUser, IsSelfOrReadOnly
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, Exists, OuterRef, Prefetch, Subquery
 from rest_framework.decorators import action
 from rest_framework import viewsets
 from rest_framework.response import Response
 from rest_framework import status
+from rest_framework.exceptions import ValidationError
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema, OpenApiResponse
@@ -42,6 +43,17 @@ class ThrottledTokenObtainPairView(TokenObtainPairView):
 class ThrottledTokenRefreshView(TokenRefreshView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "token_refresh"
+
+
+def annotated_posts(user):
+    return Post.objects.select_related("author").annotate(
+        likes_count=Count("like", distinct=True),
+        comments_count=Count("comment", distinct=True),
+        is_liked=Exists(Like.objects.filter(post=OuterRef("pk"), user=user)),
+        favorite_id=Subquery(
+            Favorite.objects.filter(post=OuterRef("pk"), user=user).values("id")[:1]
+        ),
+    )
 
 
 class PostViewSet(ActionScopedThrottleMixin, viewsets.ModelViewSet):
@@ -110,16 +122,23 @@ class PostViewSet(ActionScopedThrottleMixin, viewsets.ModelViewSet):
     def get_queryset(self):
         if self.action == "like" or self.action == "unlike":
             return Post.objects.all()
-        if not self.request.user.is_authenticated:
+        user = self.request.user
+        if not user.is_authenticated:
             return Post.objects.none()
+        queryset = annotated_posts(user)
         if self.action == "list":
-            following_ids = Follow.objects.filter(
-                follower=self.request.user
-            ).values_list("following", flat=True)
-            return Post.objects.filter(author__in=following_ids).annotate(
-                likes_count=Count("like")
-            )
-        return Post.objects.all()
+            author = self.request.query_params.get("author")
+            if author is not None:
+                if not author.isdigit():
+                    raise ValidationError({"author": "Must be a user id."})
+                queryset = queryset.filter(author_id=author)
+            else:
+                following_ids = Follow.objects.filter(follower=user).values_list(
+                    "following", flat=True
+                )
+                queryset = queryset.filter(author__in=following_ids)
+            return queryset.order_by("-posted_time", "-id")
+        return queryset
 
     def get_permissions(self):
         if self.action in ["like", "unlike"]:
@@ -138,6 +157,13 @@ class UserViewSet(ActionScopedThrottleMixin, viewsets.ModelViewSet):
     }
     serializer_class = CustomSerializers
     permission_classes = []
+    search_fields = ["username", "first_name", "last_name"]
+
+    @extend_schema(responses=CustomSerializers)
+    @action(detail=False, methods=["get"])
+    def me(self, request):
+        user = self.get_queryset().get(pk=request.user.pk)
+        return Response(self.get_serializer(user).data)
 
     @extend_schema(
         request=None,
@@ -195,13 +221,21 @@ class UserViewSet(ActionScopedThrottleMixin, viewsets.ModelViewSet):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     def get_queryset(self):
-        return CustomUser.objects.annotate(
-            followers_count=Count("followers"),
-            following_count=Count("my_following"),
-        )
+        queryset = CustomUser.objects.annotate(
+            followers_count=Count("followers", distinct=True),
+            following_count=Count("my_following", distinct=True),
+        ).order_by("id")
+        user = self.request.user
+        if user.is_authenticated:
+            queryset = queryset.annotate(
+                is_followed=Exists(
+                    Follow.objects.filter(follower=user, following=OuterRef("pk"))
+                )
+            )
+        return queryset
 
     def get_permissions(self):
-        if self.action in ["follow", "unfollow"]:
+        if self.action in ["follow", "unfollow", "me"]:
             return [IsAuthenticated()]
         if self.action == "create":
             return [AllowAny()]
@@ -216,12 +250,20 @@ class CommentViewSet(ActionScopedThrottleMixin, viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated, IsAuthorOrUser]
 
     def get_queryset(self):
+        queryset = Comment.objects.select_related("user").order_by("created_at", "id")
         post_pk = self.kwargs.get("post_pk")
         if post_pk:
-            return Comment.objects.filter(post=post_pk)
-        return Comment.objects.all()
+            return queryset.filter(post=post_pk)
+        return queryset
 
     def perform_create(self, serializer):
+        post_pk = self.kwargs.get("post_pk")
+        if post_pk:
+            post = get_object_or_404(Post, pk=post_pk)
+            serializer.save(user=self.request.user, post=post)
+            return
+        if "post" not in serializer.validated_data:
+            raise ValidationError({"post": "This field is required."})
         serializer.save(user=self.request.user)
 
 
@@ -259,11 +301,20 @@ class StoryViewSet(ActionScopedThrottleMixin, viewsets.ModelViewSet):
 
     def get_queryset(self):
         delta = timezone.now() - timedelta(hours=24)
-        return (
+        queryset = (
             Story.objects.filter(created_at__gte=delta)
             .select_related("author")
             .annotate(view_count=Count("storyview"))
+            .order_by("-created_at", "-id")
         )
+        user = self.request.user
+        if user.is_authenticated:
+            queryset = queryset.annotate(
+                is_viewed=Exists(
+                    StoryView.objects.filter(story=OuterRef("pk"), user=user)
+                )
+            )
+        return queryset
 
     def get_permissions(self):
         if self.action == "story_view":
@@ -281,4 +332,7 @@ class FavoriteViewSet(viewsets.ModelViewSet):
         serializer.save(user=self.request.user)
 
     def get_queryset(self):
-        return Favorite.objects.filter(user=self.request.user)
+        user = self.request.user
+        return Favorite.objects.filter(user=user).prefetch_related(
+            Prefetch("post", queryset=annotated_posts(user))
+        )

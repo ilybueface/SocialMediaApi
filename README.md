@@ -11,6 +11,13 @@ The API supports pagination, filtering, and sorting for all list endpoints
 
 
 
+## Frontend
+
+The repository also contains **Pulse**, a React + TypeScript web app for this API: feed, stories, posts, likes, comments, saved posts, profiles, follows and settings. It is served by nginx next to the API when you run `docker compose up`.
+
+See [frontend/README.md](frontend/README.md) for setup, architecture and tests.
+
+
 ## Tech stack
 
 - Python
@@ -25,6 +32,7 @@ The API supports pagination, filtering, and sorting for all list endpoints
 - Celery
 - pytest
 - JWT (djangorestframework-simplejwt)
+- React + TypeScript + Vite (frontend)
 
 
 ## How to run
@@ -67,6 +75,8 @@ DEBUG=True or False(choose the mode yourself)
 ```bash
 docker compose up --build -d
 ```
+
+The web app is then available at http://localhost and the API docs at http://localhost/api/docs/.
 
 
 ## Running tests

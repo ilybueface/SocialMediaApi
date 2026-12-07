@@ -16,12 +16,16 @@ services:
       CELERY_RESULT_BACKEND: redis://redis:6379/0
 
 
+  frontend:
+    image: ghcr.io/ilybueface/socialmediaapi-frontend:latest
+
   nginx:
     image: nginx:1.27-alpine
     ports:
       - '80:80'
     depends_on:
       - web
+      - frontend
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf
       - media_data:/app/library/media

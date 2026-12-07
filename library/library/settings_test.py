@@ -17,3 +17,5 @@ CACHES = {
         "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
     }
 }
+
+DATABASES["default"]["HOST"] = os.environ.get("DB_HOST", "localhost")

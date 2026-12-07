@@ -121,7 +121,7 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         # global limits
         "anon": os.getenv("THROTTLE_ANON", "100/hour"),
-        "user": os.getenv("THROTTLE_USER", "1000/hour"),
+        "user": os.getenv("THROTTLE_USER", "5000/hour"),
         # auth
         "login": "10/minute",
         "token_refresh": "30/minute",
