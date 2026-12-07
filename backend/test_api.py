@@ -685,3 +685,119 @@ def test_comment_without_post_returns_400(auth_client):
 
     assert response.status_code == 400
     assert "post" in response.data
+
+
+@pytest.mark.django_db
+def test_post_detail_contains_user_state(user, second_user, auth_client):
+    post = Post.objects.create(author=second_user, text="state")
+    Like.objects.create(post=post, user=user)
+    Like.objects.create(post=post, user=second_user)
+    Comment.objects.create(post=post, user=user, text="c")
+    favorite = Favorite.objects.create(post=post, user=user)
+
+    response = auth_client.get(f"/backend/post/{post.id}/")
+
+    assert response.data["likes_count"] == 2
+    assert response.data["comments_count"] == 1
+    assert response.data["is_liked"] is True
+    assert response.data["favorite_id"] == favorite.id
+
+
+@pytest.mark.django_db
+def test_post_not_liked_by_current_user(user, second_user, second_auth_client):
+    post = Post.objects.create(author=user, text="state")
+    Like.objects.create(post=post, user=user)
+
+    response = second_auth_client.get(f"/backend/post/{post.id}/")
+
+    assert response.data["is_liked"] is False
+    assert response.data["favorite_id"] is None
+
+
+@pytest.mark.django_db
+def test_posts_filtered_by_author_without_following(user, second_user, auth_client):
+    own = Post.objects.create(author=user, text="mine")
+    Post.objects.create(author=second_user, text="theirs")
+
+    response = auth_client.get(f"/backend/post/?author={user.id}")
+
+    assert [p["id"] for p in response.data["results"]] == [own.id]
+
+
+@pytest.mark.django_db
+def test_posts_invalid_author_filter_returns_400(auth_client):
+    response = auth_client.get("/backend/post/?author=abc")
+
+    assert response.status_code == 400
+
+
+@pytest.mark.django_db
+def test_me_returns_current_user(user, second_user, auth_client):
+    Follow.objects.create(follower=second_user, following=user)
+
+    response = auth_client.get("/backend/user/me/")
+
+    assert response.status_code == 200
+    assert response.data["id"] == user.id
+    assert response.data["followers_count"] == 1
+
+
+@pytest.mark.django_db
+def test_me_requires_authentication():
+    response = APIClient().get("/backend/user/me/")
+
+    assert response.status_code == 401
+
+
+@pytest.mark.django_db
+def test_user_detail_contains_is_followed(user, second_user, auth_client):
+    Follow.objects.create(follower=user, following=second_user)
+
+    followed = auth_client.get(f"/backend/user/{second_user.id}/")
+    own = auth_client.get(f"/backend/user/{user.id}/")
+
+    assert followed.data["is_followed"] is True
+    assert own.data["is_followed"] is False
+
+
+@pytest.mark.django_db
+def test_follow_counts_are_not_multiplied(user, second_user, auth_client):
+    third = CustomUser.objects.create_user(username="third", password="x")
+    Follow.objects.create(follower=user, following=second_user)
+    Follow.objects.create(follower=user, following=third)
+    Follow.objects.create(follower=second_user, following=user)
+    Follow.objects.create(follower=third, following=user)
+
+    response = auth_client.get(f"/backend/user/{user.id}/")
+
+    assert response.data["followers_count"] == 2
+    assert response.data["following_count"] == 2
+
+
+@pytest.mark.django_db
+def test_user_search(user, second_user, auth_client):
+    response = auth_client.get("/backend/user/?search=test_te")
+
+    assert [u["id"] for u in response.data] == [second_user.id]
+
+
+@pytest.mark.django_db
+def test_comment_contains_author(user, auth_client):
+    post = Post.objects.create(author=user, text="post")
+    Comment.objects.create(post=post, user=user, text="c")
+
+    response = auth_client.get(f"/backend/post/{post.id}/comments/")
+
+    assert response.data[0]["author"]["username"] == user.username
+
+
+@pytest.mark.django_db
+def test_story_contains_is_viewed(user, second_user, second_auth_client):
+    story = Story.objects.create(author=user, text="s")
+
+    before = second_auth_client.get("/backend/story/").data[0]["is_viewed"]
+    second_auth_client.post(f"/backend/story/{story.id}/story_view/")
+    after = second_auth_client.get("/backend/story/").data[0]["is_viewed"]
+
+    assert before is False
+    assert after is True
