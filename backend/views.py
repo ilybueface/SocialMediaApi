@@ -19,7 +19,7 @@ from .pagination import CustomPagination
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from .permissions import IsAuthorOrUser, IsSelfOrReadOnly
 from django.db import transaction
-from django.db.models import Count, Exists, OuterRef, Subquery
+from django.db.models import Count, Exists, OuterRef, Prefetch, Subquery
 from rest_framework.decorators import action
 from rest_framework import viewsets
 from rest_framework.response import Response
@@ -43,6 +43,17 @@ class ThrottledTokenObtainPairView(TokenObtainPairView):
 class ThrottledTokenRefreshView(TokenRefreshView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "token_refresh"
+
+
+def annotated_posts(user):
+    return Post.objects.select_related("author").annotate(
+        likes_count=Count("like", distinct=True),
+        comments_count=Count("comment", distinct=True),
+        is_liked=Exists(Like.objects.filter(post=OuterRef("pk"), user=user)),
+        favorite_id=Subquery(
+            Favorite.objects.filter(post=OuterRef("pk"), user=user).values("id")[:1]
+        ),
+    )
 
 
 class PostViewSet(ActionScopedThrottleMixin, viewsets.ModelViewSet):
@@ -114,14 +125,7 @@ class PostViewSet(ActionScopedThrottleMixin, viewsets.ModelViewSet):
         user = self.request.user
         if not user.is_authenticated:
             return Post.objects.none()
-        queryset = Post.objects.select_related("author").annotate(
-            likes_count=Count("like", distinct=True),
-            comments_count=Count("comment", distinct=True),
-            is_liked=Exists(Like.objects.filter(post=OuterRef("pk"), user=user)),
-            favorite_id=Subquery(
-                Favorite.objects.filter(post=OuterRef("pk"), user=user).values("id")[:1]
-            ),
-        )
+        queryset = annotated_posts(user)
         if self.action == "list":
             author = self.request.query_params.get("author")
             if author is not None:
@@ -328,4 +332,7 @@ class FavoriteViewSet(viewsets.ModelViewSet):
         serializer.save(user=self.request.user)
 
     def get_queryset(self):
-        return Favorite.objects.filter(user=self.request.user)
+        user = self.request.user
+        return Favorite.objects.filter(user=user).prefetch_related(
+            Prefetch("post", queryset=annotated_posts(user))
+        )

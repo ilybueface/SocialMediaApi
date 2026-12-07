@@ -801,3 +801,19 @@ def test_story_contains_is_viewed(user, second_user, second_auth_client):
 
     assert before is False
     assert after is True
+
+
+@pytest.mark.django_db
+def test_favorites_contain_post_state(user, second_user, auth_client):
+    post = Post.objects.create(author=second_user, text="saved")
+    Like.objects.create(post=post, user=user)
+    Comment.objects.create(post=post, user=second_user, text="c")
+    favorite = Favorite.objects.create(user=user, post=post)
+
+    response = auth_client.get("/backend/favorite/")
+
+    saved = response.data[0]["post"]
+    assert saved["likes_count"] == 1
+    assert saved["comments_count"] == 1
+    assert saved["is_liked"] is True
+    assert saved["favorite_id"] == favorite.id
