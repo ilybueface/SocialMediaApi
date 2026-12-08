@@ -114,6 +114,11 @@ REST_FRAMEWORK = {
         "rest_framework.filters.OrderingFilter",
     ],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    # Requests reach Django through nginx, which appends the client address to
+    # X-Forwarded-For. Trust only that last entry: without this, DRF identifies
+    # clients by the whole header, and a client can bypass every rate limit by
+    # sending a new X-Forwarded-For value with each request.
+    "NUM_PROXIES": int(os.getenv("NUM_PROXIES", "1")),
     "DEFAULT_THROTTLE_CLASSES": [
         "rest_framework.throttling.AnonRateThrottle",
         "rest_framework.throttling.UserRateThrottle",
