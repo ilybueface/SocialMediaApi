@@ -79,3 +79,36 @@ class Favorite(models.Model):
 
     class Meta:
         unique_together = ("post", "user")
+
+
+class Notification(models.Model):
+    LIKE = "like"
+    COMMENT = "comment"
+    FOLLOW = "follow"
+    VERB_CHOICES = [
+        (LIKE, "Like"),
+        (COMMENT, "Comment"),
+        (FOLLOW, "Follow"),
+    ]
+
+    recipient = models.ForeignKey(
+        CustomUser, related_name="notifications", on_delete=models.CASCADE
+    )
+    actor = models.ForeignKey(CustomUser, related_name="+", on_delete=models.CASCADE)
+    verb = models.CharField(max_length=16, choices=VERB_CHOICES)
+    post = models.ForeignKey(Post, null=True, blank=True, on_delete=models.CASCADE)
+    # The source objects cascade, so undoing an action (unlike, unfollow,
+    # deleting a comment) removes its notification as well.
+    comment = models.ForeignKey(
+        Comment, null=True, blank=True, on_delete=models.CASCADE
+    )
+    like = models.ForeignKey(Like, null=True, blank=True, on_delete=models.CASCADE)
+    follow = models.ForeignKey(Follow, null=True, blank=True, on_delete=models.CASCADE)
+    is_read = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["recipient", "is_read", "created_at"]),
+        ]

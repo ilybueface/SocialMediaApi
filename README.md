@@ -5,7 +5,7 @@
 
 REST API for a social media platform built with Django REST Framework.
 
-Users can view and share posts, subscribe to each other, share stories and like posts
+Users can view and share posts, subscribe to each other, share stories, like posts and get notified about likes, comments and new followers
 
 The API supports pagination, filtering, and sorting for all list endpoints
 
@@ -13,7 +13,7 @@ The API supports pagination, filtering, and sorting for all list endpoints
 
 ## Frontend
 
-The repository also contains **Pulse**, a React + TypeScript web app for this API: feed, stories, posts, likes, comments, saved posts, profiles, follows and settings. It is served by nginx next to the API when you run `docker compose up`.
+The repository also contains **Pulse**, a React + TypeScript web app for this API: feed, stories, posts, likes, comments, saved posts, notifications, profiles, follows and settings. It is served by nginx next to the API when you run `docker compose up`.
 
 See [frontend/README.md](frontend/README.md) for setup, architecture and tests.
 
