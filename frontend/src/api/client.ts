@@ -56,6 +56,11 @@ async function send(path: string, init: RequestInit): Promise<Response> {
   }
 }
 
+/**
+ * Resolves true with a new access token, or false when the refresh token was
+ * rejected and the session is over. Anything else (rate limit, server error,
+ * network failure) throws, so a temporary problem never signs the user out.
+ */
 async function refreshAccessToken(): Promise<boolean> {
   const refresh = tokenStorage.getRefresh();
   if (!refresh) return false;
@@ -64,19 +69,19 @@ async function refreshAccessToken(): Promise<boolean> {
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({ refresh }),
   });
-  if (!response.ok) return false;
-  const data = (await parseBody(response)) as { access?: string } | undefined;
-  if (!data?.access) return false;
-  tokenStorage.setTokens(data.access);
+  const body = await parseBody(response);
+  if (response.status === 400 || response.status === 401) return false;
+  if (!response.ok) throw toApiError(response.status, body);
+  const access = (body as { access?: string } | undefined)?.access;
+  if (!access) return false;
+  tokenStorage.setTokens(access);
   return true;
 }
 
 function refreshOnce(): Promise<boolean> {
-  refreshPromise ??= refreshAccessToken()
-    .catch(() => false)
-    .finally(() => {
-      refreshPromise = null;
-    });
+  refreshPromise ??= refreshAccessToken().finally(() => {
+    refreshPromise = null;
+  });
   return refreshPromise;
 }
 

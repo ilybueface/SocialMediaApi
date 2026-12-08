@@ -62,6 +62,34 @@ describe("request", () => {
     expect(tokenStorage.hasSession()).toBe(false);
   });
 
+  it.each([
+    ["is rate limited", () => json({ detail: "Request was throttled." }, 429), 429],
+    ["fails on the server", () => json({ detail: "Server error" }, 500), 500],
+    [
+      "cannot be reached",
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+      0,
+    ],
+  ])("keeps the session when the refresh %s", async (_case, refresh, status) => {
+    const onUnauthorized = vi.fn();
+    setUnauthorizedHandler(onUnauthorized);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) =>
+        String(input) === "/api/token/refresh/"
+          ? Promise.resolve().then(refresh)
+          : Promise.resolve(json({ detail: "Token expired" }, 401)),
+      ),
+    );
+
+    await expect(request("/backend/user/me/")).rejects.toMatchObject({ status });
+
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    expect(tokenStorage.getRefresh()).toBe("refresh-token");
+  });
+
   it("maps backend validation errors to ApiError", async () => {
     mockFetch(() => json({ text: ["This field may not be blank."] }, 400));
 
