@@ -46,6 +46,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/token/blacklist/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Logout: revokes the given refresh token. */
+        post: operations["api_token_blacklist_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/token/refresh/": {
         parameters: {
             query?: never;
@@ -625,6 +642,9 @@ export interface components {
             /** @default false */
             readonly is_viewed: boolean;
         };
+        TokenBlacklist: {
+            refresh: string;
+        };
         TokenObtainPair: {
             username: string;
             password: string;
@@ -717,6 +737,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TokenObtainPair"];
+                };
+            };
+        };
+    };
+    api_token_blacklist_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenBlacklist"];
+                "application/x-www-form-urlencoded": components["schemas"]["TokenBlacklist"];
+                "multipart/form-data": components["schemas"]["TokenBlacklist"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenBlacklist"];
                 };
             };
         };

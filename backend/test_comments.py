@@ -23,6 +23,23 @@ def test_author_can_update_own_comment(post, user, auth_client):
 
 
 @pytest.mark.django_db
+def test_comment_cannot_be_moved_to_another_post(post, user, auth_client):
+    comment = Comment.objects.create(post=post, user=user, text="here")
+    other_post = Post.objects.create(author=user, text="other")
+
+    response = auth_client.patch(
+        f"/backend/comment/{comment.id}/",
+        {"text": "edited", "post": other_post.id},
+        format="json",
+    )
+
+    assert response.status_code == 200
+    comment.refresh_from_db()
+    assert comment.post_id == post.id
+    assert comment.text == "edited"
+
+
+@pytest.mark.django_db
 def test_foreign_user_cannot_update_comment(post, user, second_auth_client):
     comment = Comment.objects.create(post=post, user=user, text="mine")
 

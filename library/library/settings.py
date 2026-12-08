@@ -49,6 +49,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "backend",
     "rest_framework_simplejwt",
+    "rest_framework_simplejwt.token_blacklist",
     "drf_spectacular",
     "corsheaders",
 ]
@@ -56,12 +57,13 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
+    # Must run before CommonMiddleware, which can answer without CORS headers.
+    "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
-    "corsheaders.middleware.CorsMiddleware",
 ]
 
 AUTH_USER_MODEL = "backend.CustomUser"
@@ -148,6 +150,15 @@ CACHES = {
         "BACKEND": "django.core.cache.backends.redis.RedisCache",
         "LOCATION": os.environ.get("CACHE_URL", "redis://redis:6379/1"),
     }
+}
+
+# Every refresh returns a new refresh token and blacklists the old one, so a
+# leaked refresh token stops working once the real client refreshes, and
+# logout (POST /api/token/blacklist/) revokes the session on the server.
+# Expired entries: `python manage.py flushexpiredtokens` (e.g. daily cron).
+SIMPLE_JWT = {
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,
 }
 
 SPECTACULAR_SETTINGS = {

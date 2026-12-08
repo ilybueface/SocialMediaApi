@@ -77,3 +77,31 @@ def test_invalid_access_token_is_rejected():
     response = client.get("/backend/post/")
 
     assert response.status_code == 401
+
+
+def obtain_tokens(client):
+    return client.post("/api/token/", {"username": "test", "password": "test1234"}).data
+
+
+@pytest.mark.django_db
+def test_refresh_rotates_and_revokes_the_old_refresh_token(user):
+    client = APIClient()
+    old_refresh = obtain_tokens(client)["refresh"]
+
+    response = client.post("/api/token/refresh/", {"refresh": old_refresh})
+
+    assert response.status_code == 200
+    assert response.data["refresh"] != old_refresh
+    reused = client.post("/api/token/refresh/", {"refresh": old_refresh})
+    assert reused.status_code == 401
+    fresh = client.post("/api/token/refresh/", {"refresh": response.data["refresh"]})
+    assert fresh.status_code == 200
+
+
+@pytest.mark.django_db
+def test_logout_revokes_the_refresh_token(user):
+    client = APIClient()
+    refresh = obtain_tokens(client)["refresh"]
+
+    assert client.post("/api/token/blacklist/", {"refresh": refresh}).status_code == 200
+    assert client.post("/api/token/refresh/", {"refresh": refresh}).status_code == 401

@@ -72,17 +72,47 @@ async function refreshAccessToken(): Promise<boolean> {
   const body = await parseBody(response);
   if (response.status === 400 || response.status === 401) return false;
   if (!response.ok) throw toApiError(response.status, body);
-  const access = (body as { access?: string } | undefined)?.access;
-  if (!access) return false;
-  tokenStorage.setTokens(access);
+  // The backend rotates refresh tokens: each refresh returns a new one and
+  // revokes the old one, so both have to be stored.
+  const tokens = body as { access?: string; refresh?: string } | undefined;
+  if (!tokens?.access) return false;
+  tokenStorage.setTokens(tokens.access, tokens.refresh);
   return true;
 }
 
+/**
+ * Tabs share the tokens in localStorage, and a rotated refresh token works
+ * only once. Refreshes are therefore serialized across tabs with a Web Lock:
+ * a tab that waited and finds the token already replaced uses the new one
+ * instead of sending the revoked one (which would sign everyone out).
+ */
+async function refreshAcrossTabs(): Promise<boolean> {
+  const seen = tokenStorage.getRefresh();
+  const run = () => {
+    const current = tokenStorage.getRefresh();
+    if (current && current !== seen) return Promise.resolve(true);
+    return refreshAccessToken();
+  };
+  if (typeof navigator === "undefined" || !navigator.locks) return run();
+  return await navigator.locks.request("pulse.token-refresh", run);
+}
+
 function refreshOnce(): Promise<boolean> {
-  refreshPromise ??= refreshAccessToken().finally(() => {
+  refreshPromise ??= refreshAcrossTabs().finally(() => {
     refreshPromise = null;
   });
   return refreshPromise;
+}
+
+/** Revokes the refresh token on the server. Best effort: logout never waits on it. */
+export function revokeSession(): void {
+  const refresh = tokenStorage.getRefresh();
+  if (!refresh) return;
+  void send("/api/token/blacklist/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ refresh }),
+  }).catch(() => undefined);
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {

@@ -22,11 +22,11 @@ function backend() {
 }
 
 async function openApp(path = "/") {
-  backend();
+  const fetchMock = backend();
   signIn();
   const app = renderApp(path);
   await screen.findByRole("main");
-  return { ...app, user: userEvent.setup() };
+  return { ...app, fetchMock, user: userEvent.setup() };
 }
 
 /** Desktop sidebar and mobile chrome both render in jsdom; use the first copy. */
@@ -115,12 +115,19 @@ describe("AppLayout", () => {
     expect(screen.queryByRole("dialog", { name: "New post" })).not.toBeInTheDocument();
   });
 
-  it("signs out and returns to the login page", async () => {
-    const { router, user } = await openApp();
+  it("signs out, revokes the session and returns to the login page", async () => {
+    const { fetchMock, router, user } = await openApp();
 
     await user.click(first(screen.getAllByRole("button", { name: "Sign out" })));
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
     expect(tokenStorage.hasSession()).toBe(false);
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url) === "/api/token/blacklist/" &&
+          JSON.parse(String(init?.body)).refresh === "refresh-token",
+      ),
+    ).toBe(true);
   });
 });

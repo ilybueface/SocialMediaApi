@@ -2,7 +2,11 @@ from django.contrib import admin
 from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
-from backend.views import ThrottledTokenObtainPairView, ThrottledTokenRefreshView
+from backend.views import (
+    ThrottledTokenBlacklistView,
+    ThrottledTokenObtainPairView,
+    ThrottledTokenRefreshView,
+)
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 urlpatterns = [
@@ -10,6 +14,7 @@ urlpatterns = [
     path("backend/", include("backend.urls")),
     path("api/token/", ThrottledTokenObtainPairView.as_view()),
     path("api/token/refresh/", ThrottledTokenRefreshView.as_view()),
+    path("api/token/blacklist/", ThrottledTokenBlacklistView.as_view()),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path(
         "api/docs/",

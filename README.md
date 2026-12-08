@@ -218,6 +218,19 @@ The frontend test suite was finished and the shared UI components were reviewed 
 **Verified:** typecheck, lint, Prettier, the production build and all 163 frontend tests pass. It was not checked in the browser, because the backend wasn't running.
 
 
+## Security hardening (with Claude Code)
+
+A security audit was run with [Claude Code](https://claude.com/claude-code) against the OWASP Top 10, secrets, dependencies and HTTP headers. It produced these fixes:
+
+- **Rate limits can't be bypassed anymore.** Django now trusts only the client address that nginx appends to `X-Forwarded-For` (`NUM_PROXIES=1`). Before, a client could send a new header with each request and guess passwords without limit. nginx also limits `/api/token/` and `/admin/login/` to 10 attempts per minute per IP.
+- **Sessions can be revoked.** Refresh tokens rotate on every refresh, and the old one is blacklisted. Logout calls `POST /api/token/blacklist/`. Browser tabs refresh one at a time (Web Locks), so they never reuse a revoked token. A rate limit or server error during refresh no longer signs the user out.
+- **Headers.** The frontend gets a strict Content Security Policy plus `X-Frame-Options`, `nosniff`, `Referrer-Policy` and `Permissions-Policy`. Uploaded media is served sandboxed, and nginx hides its version.
+- **The Telegram bot no longer holds the Docker socket.** It talks to `docker-socket-proxy`, which only allows listing containers, and it runs as a non-root user.
+- **Smaller fixes:** a comment can't be moved to another post, `CorsMiddleware` is in the right place, and Python dependencies are pinned to tested versions.
+- **Deploy** now runs `python manage.py migrate` before restarting. Run `python manage.py flushexpiredtokens` periodically (for example daily) to prune the token blacklist.
+
+`npm audit` and `pip-audit` report no known vulnerabilities. 130 backend and 169 frontend tests pass.
+
 ## Architecture
 
 ![Architecture diagram](docs/architecture.png)
