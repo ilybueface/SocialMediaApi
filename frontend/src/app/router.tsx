@@ -58,6 +58,13 @@ export const routes: RouteObject[] = [
                   })),
               },
               {
+                path: "/notifications",
+                lazy: () =>
+                  import("@/features/notifications/NotificationsPage").then((m) => ({
+                    Component: m.NotificationsPage,
+                  })),
+              },
+              {
                 path: "/favorites",
                 lazy: () =>
                   import("@/features/favorites/FavoritesPage").then((m) => ({

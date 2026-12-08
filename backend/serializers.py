@@ -6,6 +6,7 @@ from .models import (
     Comment,
     Story,
     Favorite,
+    Notification,
 )
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
@@ -172,3 +173,42 @@ class FavoriteSerializers(serializers.ModelSerializer):
         if Favorite.objects.filter(user=user, post_id=attrs["post_id"]).exists():
             raise serializers.ValidationError("This post is already in your favorites.")
         return attrs
+
+
+class NotificationPostSerializers(serializers.ModelSerializer):
+    class Meta:
+        model = Post
+        fields = ["id", "text", "image"]
+
+
+class NotificationCommentSerializers(serializers.ModelSerializer):
+    class Meta:
+        model = Comment
+        fields = ["id", "text"]
+
+
+class NotificationSerializers(serializers.ModelSerializer):
+    actor = UserShortSerializers(read_only=True)
+    post = NotificationPostSerializers(read_only=True, allow_null=True)
+    comment = NotificationCommentSerializers(read_only=True, allow_null=True)
+
+    class Meta:
+        model = Notification
+        fields = [
+            "id",
+            "verb",
+            "actor",
+            "post",
+            "comment",
+            "is_read",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+
+class UnreadCountSerializers(serializers.Serializer):
+    unread_count = serializers.IntegerField()
+
+
+class MarkedReadSerializers(serializers.Serializer):
+    marked_read = serializers.IntegerField()

@@ -9,4 +9,6 @@ export type PostPage = Schemas["PaginatedPostSerializersList"];
 export type Comment = Schemas["CommentSerializers"];
 export type Story = Schemas["StorySerializers"];
 export type Favorite = Schemas["FavoriteSerializers"];
+export type Notification = Schemas["NotificationSerializers"];
+export type NotificationPage = Schemas["PaginatedNotificationSerializersList"];
 export type TokenPair = Pick<Schemas["TokenObtainPair"], "access" | "refresh">;

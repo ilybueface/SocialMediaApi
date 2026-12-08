@@ -24,6 +24,7 @@ This frontend was built entirely with [Claude Code](https://claude.com/claude-co
 - **Likes and saved posts:** optimistic updates that roll back if the request fails
 - **Comments:** list, add (Ctrl/Cmd + Enter), delete your own
 - **Stories:** 24-hour stories with unseen rings, a full-screen viewer with auto-advance and keyboard controls, view counts on your own stories
+- **Notifications:** likes, comments and new followers, an unread badge in the navigation (polled every 30 seconds), mark one or all as read
 - **People:** search by name or username, follow and unfollow, profile pages with the user's posts
 - **Settings:** profile photo, name, bio, birth date, password
 - **UI:** responsive from 360px, light and dark theme (follows the system by default), keyboard accessible, visible focus states, labelled controls
@@ -85,10 +86,10 @@ src/
 ├── app/            # App root, providers, router, query client
 ├── components/
 │   ├── layout/     # App shell: sidebar, mobile navigation, theme toggle
-│   ├── toast/      # Notifications
+│   ├── toast/      # Toasts
 │   └── ui/         # Buttons, inputs, dialogs, avatars, skeletons, empty/error states
 ├── features/       # One folder per feature: pages, components, hooks, schemas
-│   ├── auth/  comments/  favorites/  feed/
+│   ├── auth/  comments/  favorites/  feed/  notifications/
 │   └── posts/  profile/  stories/  users/
 ├── hooks/  theme/  utils/
 └── test/           # Test setup, fetch mock, fixtures, app renderer

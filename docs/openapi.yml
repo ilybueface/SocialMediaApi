@@ -516,6 +516,153 @@ paths:
       responses:
         '204':
           description: No response body
+  /backend/notification/:
+    get:
+      operationId: backend_notification_list
+      description: Notifications addressed to the current user, newest first.
+      parameters:
+      - in: query
+        name: is_read
+        schema:
+          type: boolean
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      - in: query
+        name: verb
+        schema:
+          type: string
+          enum:
+          - comment
+          - follow
+          - like
+        description: |-
+          * `like` - Like
+          * `comment` - Comment
+          * `follow` - Follow
+      tags:
+      - backend
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedNotificationSerializersList'
+          description: ''
+  /backend/notification/{id}/:
+    get:
+      operationId: backend_notification_retrieve
+      description: Notifications addressed to the current user, newest first.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this notification.
+        required: true
+      tags:
+      - backend
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationSerializers'
+          description: ''
+    delete:
+      operationId: backend_notification_destroy
+      description: Notifications addressed to the current user, newest first.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this notification.
+        required: true
+      tags:
+      - backend
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /backend/notification/{id}/read/:
+    post:
+      operationId: backend_notification_read_create
+      description: Notifications addressed to the current user, newest first.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this notification.
+        required: true
+      tags:
+      - backend
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationSerializers'
+          description: ''
+  /backend/notification/read_all/:
+    post:
+      operationId: backend_notification_read_all_create
+      description: Notifications addressed to the current user, newest first.
+      tags:
+      - backend
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarkedReadSerializers'
+          description: ''
+  /backend/notification/unread_count/:
+    get:
+      operationId: backend_notification_unread_count_retrieve
+      description: Notifications addressed to the current user, newest first.
+      tags:
+      - backend
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnreadCountSerializers'
+          description: ''
   /backend/post/:
     get:
       operationId: backend_post_list
@@ -1401,6 +1548,100 @@ components:
       - id
       - post
       - post_id
+    MarkedReadSerializers:
+      type: object
+      properties:
+        marked_read:
+          type: integer
+      required:
+      - marked_read
+    NotificationCommentSerializers:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        text:
+          type: string
+      required:
+      - id
+      - text
+    NotificationPostSerializers:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        text:
+          type: string
+        image:
+          type: string
+          format: uri
+          nullable: true
+      required:
+      - id
+    NotificationSerializers:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        verb:
+          allOf:
+          - $ref: '#/components/schemas/VerbEnum'
+          readOnly: true
+        actor:
+          allOf:
+          - $ref: '#/components/schemas/UserShortSerializers'
+          readOnly: true
+        post:
+          allOf:
+          - $ref: '#/components/schemas/NotificationPostSerializers'
+          readOnly: true
+          nullable: true
+        comment:
+          allOf:
+          - $ref: '#/components/schemas/NotificationCommentSerializers'
+          readOnly: true
+          nullable: true
+        is_read:
+          type: boolean
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - actor
+      - comment
+      - created_at
+      - id
+      - is_read
+      - post
+      - verb
+    PaginatedNotificationSerializersList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotificationSerializers'
     PaginatedPostSerializersList:
       type: object
       required:
@@ -1691,6 +1932,13 @@ components:
       required:
       - access
       - refresh
+    UnreadCountSerializers:
+      type: object
+      properties:
+        unread_count:
+          type: integer
+      required:
+      - unread_count
     UserShortSerializers:
       type: object
       properties:
@@ -1716,6 +1964,16 @@ components:
       required:
       - id
       - username
+    VerbEnum:
+      enum:
+      - like
+      - comment
+      - follow
+      type: string
+      description: |-
+        * `like` - Like
+        * `comment` - Comment
+        * `follow` - Follow
   securitySchemes:
     jwtAuth:
       type: http

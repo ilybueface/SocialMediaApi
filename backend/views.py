@@ -7,6 +7,7 @@ from .models import (
     Story,
     StoryView,
     Favorite,
+    Notification,
 )
 from .serializers import (
     CustomSerializers,
@@ -14,6 +15,9 @@ from .serializers import (
     CommentSerializers,
     StorySerializers,
     FavoriteSerializers,
+    NotificationSerializers,
+    UnreadCountSerializers,
+    MarkedReadSerializers,
 )
 from .pagination import CustomPagination
 from rest_framework.permissions import IsAuthenticated, AllowAny
@@ -21,7 +25,7 @@ from .permissions import IsAuthorOrUser, IsSelfOrReadOnly
 from django.db import transaction
 from django.db.models import Count, Exists, OuterRef, Prefetch, Subquery
 from rest_framework.decorators import action
-from rest_framework import viewsets
+from rest_framework import mixins, viewsets
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
@@ -43,6 +47,15 @@ class ThrottledTokenObtainPairView(TokenObtainPairView):
 class ThrottledTokenRefreshView(TokenRefreshView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "token_refresh"
+
+
+def notify(recipient, actor, verb, **targets):
+    """Record that `actor` did `verb` to something of `recipient`'s."""
+    if recipient.pk == actor.pk:
+        return None
+    return Notification.objects.create(
+        recipient=recipient, actor=actor, verb=verb, **targets
+    )
 
 
 def annotated_posts(user):
@@ -78,7 +91,10 @@ class PostViewSet(ActionScopedThrottleMixin, viewsets.ModelViewSet):
     def like(self, request, pk=None):
         post = self.get_object()
         user = request.user
-        liked_post, created = Like.objects.get_or_create(post=post, user=user)
+        with transaction.atomic():
+            like, created = Like.objects.get_or_create(post=post, user=user)
+            if created:
+                notify(post.author, user, Notification.LIKE, post=post, like=like)
         if not created:
             return Response(
                 "You have already liked this post", status=status.HTTP_400_BAD_REQUEST
@@ -121,7 +137,7 @@ class PostViewSet(ActionScopedThrottleMixin, viewsets.ModelViewSet):
 
     def get_queryset(self):
         if self.action == "like" or self.action == "unlike":
-            return Post.objects.all()
+            return Post.objects.select_related("author")
         user = self.request.user
         if not user.is_authenticated:
             return Post.objects.none()
@@ -194,7 +210,9 @@ class UserViewSet(ActionScopedThrottleMixin, viewsets.ModelViewSet):
             )
         if following == follower:
             return Response(status=status.HTTP_400_BAD_REQUEST)
-        Follow.objects.create(follower=follower, following=following)
+        with transaction.atomic():
+            follow = Follow.objects.create(follower=follower, following=following)
+            notify(following, follower, Notification.FOLLOW, follow=follow)
         return Response("Successful", status=status.HTTP_201_CREATED)
 
     @extend_schema(
@@ -259,12 +277,20 @@ class CommentViewSet(ActionScopedThrottleMixin, viewsets.ModelViewSet):
     def perform_create(self, serializer):
         post_pk = self.kwargs.get("post_pk")
         if post_pk:
-            post = get_object_or_404(Post, pk=post_pk)
-            serializer.save(user=self.request.user, post=post)
-            return
-        if "post" not in serializer.validated_data:
+            post = get_object_or_404(Post.objects.select_related("author"), pk=post_pk)
+        elif "post" in serializer.validated_data:
+            post = serializer.validated_data["post"]
+        else:
             raise ValidationError({"post": "This field is required."})
-        serializer.save(user=self.request.user)
+        with transaction.atomic():
+            comment = serializer.save(user=self.request.user, post=post)
+            notify(
+                post.author,
+                self.request.user,
+                Notification.COMMENT,
+                post=post,
+                comment=comment,
+            )
 
 
 class StoryViewSet(ActionScopedThrottleMixin, viewsets.ModelViewSet):
@@ -336,3 +362,49 @@ class FavoriteViewSet(viewsets.ModelViewSet):
         return Favorite.objects.filter(user=user).prefetch_related(
             Prefetch("post", queryset=annotated_posts(user))
         )
+
+
+class NotificationViewSet(
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.DestroyModelMixin,
+    viewsets.GenericViewSet,
+):
+    """Notifications addressed to the current user, newest first."""
+
+    serializer_class = NotificationSerializers
+    pagination_class = CustomPagination
+    permission_classes = [IsAuthenticated]
+    filterset_fields = ["is_read", "verb"]
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return Notification.objects.none()
+        return (
+            Notification.objects.filter(recipient=self.request.user)
+            .select_related("actor", "post", "comment")
+            .order_by("-created_at", "-id")
+        )
+
+    @extend_schema(responses=UnreadCountSerializers)
+    @action(detail=False, methods=["get"])
+    def unread_count(self, request):
+        count = self.get_queryset().filter(is_read=False).count()
+        return Response({"unread_count": count})
+
+    @extend_schema(request=None, responses=NotificationSerializers)
+    @action(detail=True, methods=["post"])
+    def read(self, request, pk=None):
+        notification = self.get_object()
+        if not notification.is_read:
+            notification.is_read = True
+            notification.save(update_fields=["is_read"])
+        return Response(self.get_serializer(notification).data)
+
+    @extend_schema(request=None, responses=MarkedReadSerializers)
+    @action(detail=False, methods=["post"])
+    def read_all(self, request):
+        updated = Notification.objects.filter(
+            recipient=request.user, is_read=False
+        ).update(is_read=True)
+        return Response({"marked_read": updated})

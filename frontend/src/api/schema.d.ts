@@ -130,6 +130,92 @@ export interface paths {
         patch: operations["backend_favorite_partial_update"];
         trace?: never;
     };
+    "/backend/notification/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Notifications addressed to the current user, newest first. */
+        get: operations["backend_notification_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backend/notification/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Notifications addressed to the current user, newest first. */
+        get: operations["backend_notification_retrieve"];
+        put?: never;
+        post?: never;
+        /** @description Notifications addressed to the current user, newest first. */
+        delete: operations["backend_notification_destroy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backend/notification/{id}/read/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Notifications addressed to the current user, newest first. */
+        post: operations["backend_notification_read_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backend/notification/read_all/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Notifications addressed to the current user, newest first. */
+        post: operations["backend_notification_read_all_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backend/notification/unread_count/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Notifications addressed to the current user, newest first. */
+        get: operations["backend_notification_unread_count_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/backend/post/": {
         parameters: {
             query?: never;
@@ -391,6 +477,44 @@ export interface components {
             /** Format: date-time */
             readonly added_at: string;
         };
+        MarkedReadSerializers: {
+            marked_read: number;
+        };
+        NotificationCommentSerializers: {
+            readonly id: number;
+            text: string;
+        };
+        NotificationPostSerializers: {
+            readonly id: number;
+            text?: string;
+            /** Format: uri */
+            image?: string | null;
+        };
+        NotificationSerializers: {
+            readonly id: number;
+            readonly verb: components["schemas"]["VerbEnum"];
+            readonly actor: components["schemas"]["UserShortSerializers"];
+            readonly post: components["schemas"]["NotificationPostSerializers"] | null;
+            readonly comment: components["schemas"]["NotificationCommentSerializers"] | null;
+            readonly is_read: boolean;
+            /** Format: date-time */
+            readonly created_at: string;
+        };
+        PaginatedNotificationSerializersList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["NotificationSerializers"][];
+        };
         PaginatedPostSerializersList: {
             /** @example 123 */
             count: number;
@@ -511,6 +635,9 @@ export interface components {
             readonly access: string;
             refresh: string;
         };
+        UnreadCountSerializers: {
+            unread_count: number;
+        };
         UserShortSerializers: {
             readonly id: number;
             /** @description Required. 150 characters or fewer. Letters, digits and @/./+/-/_ only. */
@@ -520,6 +647,13 @@ export interface components {
             /** Format: uri */
             avatar?: string | null;
         };
+        /**
+         * @description * `like` - Like
+         *     * `comment` - Comment
+         *     * `follow` - Follow
+         * @enum {string}
+         */
+        VerbEnum: "like" | "comment" | "follow";
     };
     responses: never;
     parameters: never;
@@ -905,6 +1039,144 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FavoriteSerializers"];
+                };
+            };
+        };
+    };
+    backend_notification_list: {
+        parameters: {
+            query?: {
+                is_read?: boolean;
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description A page number within the paginated result set. */
+                page?: number;
+                /** @description Number of results to return per page. */
+                page_size?: number;
+                /** @description A search term. */
+                search?: string;
+                /**
+                 * @description * `like` - Like
+                 *     * `comment` - Comment
+                 *     * `follow` - Follow
+                 */
+                verb?: "comment" | "follow" | "like";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedNotificationSerializersList"];
+                };
+            };
+        };
+    };
+    backend_notification_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this notification. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationSerializers"];
+                };
+            };
+        };
+    };
+    backend_notification_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this notification. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    backend_notification_read_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this notification. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationSerializers"];
+                };
+            };
+        };
+    };
+    backend_notification_read_all_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarkedReadSerializers"];
+                };
+            };
+        };
+    };
+    backend_notification_unread_count_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnreadCountSerializers"];
                 };
             };
         };

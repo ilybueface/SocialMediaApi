@@ -5,7 +5,7 @@
 
 REST API for a social media platform built with Django REST Framework.
 
-Users can view and share posts, subscribe to each other, share stories and like posts
+Users can view and share posts, subscribe to each other, share stories, like posts and get notified about likes, comments and new followers
 
 The API supports pagination, filtering, and sorting for all list endpoints
 
@@ -13,7 +13,7 @@ The API supports pagination, filtering, and sorting for all list endpoints
 
 ## Frontend
 
-The repository also contains **Pulse**, a React + TypeScript web app for this API: feed, stories, posts, likes, comments, saved posts, profiles, follows and settings. It is served by nginx next to the API when you run `docker compose up`.
+The repository also contains **Pulse**, a React + TypeScript web app for this API: feed, stories, posts, likes, comments, saved posts, notifications, profiles, follows and settings. It is served by nginx next to the API when you run `docker compose up`.
 
 See [frontend/README.md](frontend/README.md) for setup, architecture and tests.
 
@@ -165,6 +165,10 @@ Limits are configured in `REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]` in `settings
 | DELETE | /backend/user/{id}/unfollow/ | Unfollow a user                      |
 | GET    | /backend/post/{id}/comments/ | Get post comments                    |
 | GET    | /backend/story/              | Active stories                       |
+| GET    | /backend/notification/       | Your notifications, newest first     |
+| GET    | /backend/notification/unread_count/ | Number of unread notifications |
+| POST   | /backend/notification/{id}/read/    | Mark a notification as read    |
+| POST   | /backend/notification/read_all/     | Mark all notifications as read |
 
 
 ## 🚀 API Documentation & Testing
@@ -176,6 +180,27 @@ The complete and interactive API documentation is available via Swagger UI once 
 ### 🔒 Access & Permissions Note
 * **Without an Authentication Token:** You can only browse the available endpoints, view the API schema, and perform user registration (`/backend/user/`).
 * **For Protected Endpoints:** To test creation, modification, or deletion endpoints directly inside Swagger, you must first register/login, obtain a JWT/Token, and authorize yourself using the **"Authorize"** button at the top of the Swagger page.
+
+
+## Notifications (built with Claude Code)
+
+The notifications feature was designed and implemented in one session with [Claude Code](https://claude.com/claude-code). Claude Code proposed the feature after reviewing the codebase, then wrote the backend, the frontend and the tests, ran them, and committed the result.
+
+**Backend**
+- `Notification` model with recipient, actor, verb (`like`, `comment`, `follow`), links to the post, comment, like or follow it came from, and an `is_read` flag. Migration `0008_notification`.
+- A notification is created in the same transaction as the like, comment or follow. Nobody is notified about their own actions.
+- Every link uses `on_delete=CASCADE`, so unliking, unfollowing or deleting a comment or post removes its notification too.
+- `NotificationViewSet`: list with pagination and `is_read` / `verb` filters, retrieve, delete, `unread_count`, `read` and `read_all`. Users only see their own notifications.
+- Notifications are written synchronously instead of through Celery: it is one insert, and an async task could run after the user has already unliked the post.
+- 13 pytest tests in `backend/test_notifications.py`. The OpenAPI schema (`docs/openapi.yml`) was regenerated.
+
+**Frontend**
+- A `/notifications` page: actor avatar with an icon for the kind of notification, post text or comment quote, relative time, unread highlight, "Mark all as read", "Load more", and loading, empty and error states.
+- An unread badge in the sidebar and a bell in the mobile header. The count is polled every 30 seconds and on window focus.
+- Opening a notification marks it read and goes to the post, or to the profile for a follow. Marking as read updates the UI immediately and rolls back if the request fails.
+- TypeScript types regenerated from the schema. 5 Vitest tests in `NotificationsPage.test.tsx`, and the Playwright test in `e2e/interactions.spec.ts` now checks that the author is notified.
+
+**Verified:** 79 backend tests, 27 frontend unit tests and 3 Playwright e2e tests pass against a real backend. The page was checked in the browser on desktop and mobile.
 
 
 ## Architecture
