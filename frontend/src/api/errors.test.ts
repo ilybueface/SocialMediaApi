@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toApiError } from "./errors";
+import { ApiError, errorMessage, toApiError } from "./errors";
 
 describe("toApiError", () => {
   it("uses detail as the message", () => {
@@ -34,5 +34,32 @@ describe("toApiError", () => {
   it("falls back to a status message for an empty body", () => {
     expect(toApiError(429, undefined).message).toMatch(/too many requests/i);
     expect(toApiError(502, undefined).message).toMatch(/server error/i);
+  });
+});
+
+describe("toApiError edge cases", () => {
+  it("uses the first message of an array body", () => {
+    expect(toApiError(400, ["First.", "Second."]).message).toBe("First.");
+  });
+
+  it("flattens nested field errors", () => {
+    const error = toApiError(400, { address: { city: ["Required."] } });
+    expect(error.fieldErrors).toEqual({ address: ["Required."] });
+  });
+
+  it("ignores fields without messages", () => {
+    const error = toApiError(404, { results: [] });
+    expect(error.fieldErrors).toEqual({});
+    expect(error.message).toBe("Not found.");
+  });
+});
+
+describe("errorMessage", () => {
+  it("returns the message of an ApiError", () => {
+    expect(errorMessage(new ApiError(403, "Nope."))).toBe("Nope.");
+  });
+
+  it("hides the details of unexpected errors", () => {
+    expect(errorMessage(new Error("stack trace"))).toBe("Something unexpected happened.");
   });
 });

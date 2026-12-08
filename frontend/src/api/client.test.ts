@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { authHeader, json, mockFetch } from "@/test/fetchMock";
-import { request, setUnauthorizedHandler } from "./client";
+import { request, revokeSession, setUnauthorizedHandler } from "./client";
 import { ApiError } from "./errors";
 import { tokenStorage } from "./tokenStorage";
 
@@ -60,6 +60,82 @@ describe("request", () => {
 
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
     expect(tokenStorage.hasSession()).toBe(false);
+  });
+
+  it.each([
+    ["is rate limited", () => json({ detail: "Request was throttled." }, 429), 429],
+    ["fails on the server", () => json({ detail: "Server error" }, 500), 500],
+    [
+      "cannot be reached",
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+      0,
+    ],
+  ])("keeps the session when the refresh %s", async (_case, refresh, status) => {
+    const onUnauthorized = vi.fn();
+    setUnauthorizedHandler(onUnauthorized);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) =>
+        String(input) === "/api/token/refresh/"
+          ? Promise.resolve().then(refresh)
+          : Promise.resolve(json({ detail: "Token expired" }, 401)),
+      ),
+    );
+
+    await expect(request("/backend/user/me/")).rejects.toMatchObject({ status });
+
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    expect(tokenStorage.getRefresh()).toBe("refresh-token");
+  });
+
+  it("stores the rotated refresh token", async () => {
+    mockFetch((url, init) => {
+      if (url === "/api/token/refresh/") {
+        return json({ access: "new-access", refresh: "new-refresh" });
+      }
+      return authHeader(init) === "Bearer new-access"
+        ? json({ ok: true })
+        : json({ detail: "Token expired" }, 401);
+    });
+
+    await request("/backend/user/me/");
+
+    expect(tokenStorage.getRefresh()).toBe("new-refresh");
+  });
+
+  it("uses the token another tab refreshed while it waited for the lock", async () => {
+    // Another tab holds the lock and rotates the tokens before releasing it.
+    vi.stubGlobal("navigator", {
+      locks: {
+        request: (_name: string, callback: () => Promise<boolean>) => {
+          tokenStorage.setTokens("other-tab-access", "other-tab-refresh");
+          return callback();
+        },
+      },
+    });
+    const fetchMock = mockFetch((_url, init) =>
+      authHeader(init) === "Bearer other-tab-access"
+        ? json({ ok: true })
+        : json({ detail: "Token expired" }, 401),
+    );
+
+    await expect(request("/backend/user/me/")).resolves.toEqual({ ok: true });
+
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url) === "/api/token/refresh/"),
+    ).toBe(false);
+  });
+
+  it("revokes the refresh token on logout", () => {
+    const fetchMock = mockFetch(() => json({}));
+
+    revokeSession();
+
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe("/api/token/blacklist/");
+    expect(JSON.parse(String(init?.body))).toEqual({ refresh: "refresh-token" });
   });
 
   it("maps backend validation errors to ApiError", async () => {

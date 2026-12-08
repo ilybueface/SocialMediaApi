@@ -47,9 +47,21 @@ services:
     build: telegram_bot/
     env_file:
       - .env
+    environment:
+      # The bot only lists containers; it reaches Docker through a proxy that
+      # allows nothing else, instead of holding the raw socket (host root).
+      DOCKER_HOST: tcp://docker-proxy:2375
     depends_on:
       db:
         condition: service_healthy
+      docker-proxy:
+        condition: service_started
+
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:v0.4.1
+    environment:
+      CONTAINERS: 1
+      POST: 0
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
 

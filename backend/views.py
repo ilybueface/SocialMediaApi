@@ -36,7 +36,11 @@ from datetime import timedelta
 from .tasks import send_user_notification
 from .throttles import ActionScopedThrottleMixin
 from rest_framework.throttling import ScopedRateThrottle
-from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+from rest_framework_simplejwt.views import (
+    TokenBlacklistView,
+    TokenObtainPairView,
+    TokenRefreshView,
+)
 
 
 class ThrottledTokenObtainPairView(TokenObtainPairView):
@@ -45,6 +49,13 @@ class ThrottledTokenObtainPairView(TokenObtainPairView):
 
 
 class ThrottledTokenRefreshView(TokenRefreshView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "token_refresh"
+
+
+class ThrottledTokenBlacklistView(TokenBlacklistView):
+    """Logout: revokes the given refresh token."""
+
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "token_refresh"
 

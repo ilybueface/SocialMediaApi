@@ -99,7 +99,7 @@ An **asynchronous Telegram bot** built with the **Aiogram 3.x** framework is int
 
 ### Important Technical Considerations:
 * The `/status` command displays **only** the container statuses within Docker. There is no web-level application check (HTTP health check).
-* Mounting the Docker socket in read-only mode (`:ro`) restricts file system modifications but **does not** limit commands or requests sent to the Docker API.
+* The bot never touches the Docker socket directly. It connects to a `docker-proxy` service ([docker-socket-proxy](https://github.com/Tecnativa/docker-socket-proxy)) that only allows listing containers, so starting, stopping or `exec` into containers is refused. The bot itself runs as a non-root user.
 * The system is designed strictly for basic `ERROR` log forwarding and container status viewing. It does not implement complex third-party infrastructure health monitoring or advanced secure access protocols.
 
 
@@ -109,7 +109,7 @@ The project includes a complete Continuous Integration and Continuous Delivery (
 
 ### Workflow Breakdown:
 * **CI Testing:** Every push or pull request automatically triggers the test pipeline. It sets up an isolated environment, configures the database, installs dependencies, and runs the entire test suite using `pytest`.
-* **CD Deployment:** Once all tests pass successfully, GitHub Actions automatically deploys the latest changes to the remote production server, eliminating manual steps.
+* **CD Deployment:** Once all tests pass successfully, GitHub Actions automatically deploys the latest changes to the remote production server, eliminating manual steps. The deploy applies database migrations (`manage.py migrate`) before restarting the containers.
 * **Environment Separation:** 
   * `docker-compose.yml` is optimized for local development and testing.
   * `docker-compose.prod.yml` is used for the production server. It is tailored for live deployment, running containers in the background (`-d`), managing the **Nginx** web server, and orchestrating production-ready service communication.
@@ -182,6 +182,25 @@ The complete and interactive API documentation is available via Swagger UI once 
 * **For Protected Endpoints:** To test creation, modification, or deletion endpoints directly inside Swagger, you must first register/login, obtain a JWT/Token, and authorize yourself using the **"Authorize"** button at the top of the Swagger page.
 
 
+## What I built with Claude Code
+
+I worked on this project together with [Claude Code](https://claude.com/claude-code). I set the tasks, reviewed the results and decided what goes into `main`. Claude Code explored the code, wrote the changes and tests, ran them, checked the result in the browser and committed. Details are in the sections below. In short:
+
+1. **Notifications:** likes, comments and follows now notify the author, with a notifications page and an unread badge in the frontend.
+2. **Frontend tests:** I had started the tests myself, and Claude Code finished the suite. It grew from 27 to 169 tests and covers every page, stories, the layout, the UI kit and the API client.
+3. **UI components:** avatars fall back to initials when the picture is missing, and each user's avatar color now comes from their name. The feed re-renders only the post that changed.
+4. **nginx fix:** after the `web` container was recreated, the API returned 502 until nginx was restarted. nginx now looks up the backend on each request.
+5. **Security audit and fixes:**
+   - Closed a hole that allowed unlimited password guessing (spoofed `X-Forwarded-For`).
+   - Rate limited the admin login.
+   - Added refresh token rotation and real logout.
+   - Added CSP and security headers.
+   - Isolated the Telegram bot from the Docker socket.
+   - Pinned dependencies and added migrations to the deploy.
+6. **Branches:** work pushed to `notifications` after PR #2 was merged never reached `main`. It went in through PR #3.
+
+Checked: 130 backend tests, 169 frontend tests, linters, the production build, and the app running in Docker and opened in Chrome.
+
 ## Notifications (built with Claude Code)
 
 The notifications feature was designed and implemented in one session with [Claude Code](https://claude.com/claude-code). Claude Code proposed the feature after reviewing the codebase, then wrote the backend, the frontend and the tests, ran them, and committed the result.
@@ -202,6 +221,34 @@ The notifications feature was designed and implemented in one session with [Clau
 
 **Verified:** 79 backend tests, 27 frontend unit tests and 3 Playwright e2e tests pass against a real backend. The page was checked in the browser on desktop and mobile.
 
+## Frontend tests and UI kit (with Claude Code)
+
+The frontend test suite was finished and the shared UI components were reviewed with [Claude Code](https://claude.com/claude-code). The suite grew from 27 to 163 Vitest tests in 33 files.
+
+**What Claude Code did**
+- Checked the test files that had already been started (all complete and passing), then listed the parts of the app that still had no tests.
+- Wrote tests for the app layout (`AppLayout.test.tsx`): sidebar links, the active section, search from the side panel, theme switch, the new post dialog and sign out.
+- Wrote tests for the story composer (`StoryComposerDialog.test.tsx`): text and image-only stories, removing the image, server errors and cancel. Added tests to `StoriesBar.test.tsx` for moving between authors' stories and closing the viewer.
+- Wrote 32 tests for the UI kit in `frontend/src/components/ui`: `Avatar`, `Button`, `Dialog`, `FormField`, `FormAlert`, `ImagePicker`, the empty, error and loading states, `Card` and `Skeleton`. They check rendering, props, mouse and keyboard interaction, and accessibility attributes.
+- `Avatar` now falls back to initials when the image fails to load. Its color is now picked from the whole name instead of its length, so names of the same length no longer all get the same color, and initials no longer split emoji. The logic lives in `avatarStyles.ts`.
+- `PostCard` is wrapped in `React.memo`. Posts the user didn't touch keep the same object in the cache, so liking one post now re-renders only that card instead of the whole feed.
+- Checked the bundle: pages and zod are already lazy-loaded, and the main chunk is 128 kB gzip, mostly React, the router and React Query. Lazy-loading the dialogs would save only 2–3 kB, so it was left as is.
+
+**Verified:** typecheck, lint, Prettier, the production build and all 163 frontend tests pass. It was not checked in the browser, because the backend wasn't running.
+
+
+## Security hardening (with Claude Code)
+
+A security audit was run with [Claude Code](https://claude.com/claude-code) against the OWASP Top 10, secrets, dependencies and HTTP headers. It produced these fixes:
+
+- **Rate limits can't be bypassed anymore.** Django now trusts only the client address that nginx appends to `X-Forwarded-For` (`NUM_PROXIES=1`). Before, a client could send a new header with each request and guess passwords without limit. nginx also limits `/api/token/` and `/admin/login/` to 10 attempts per minute per IP.
+- **Sessions can be revoked.** Refresh tokens rotate on every refresh, and the old one is blacklisted. Logout calls `POST /api/token/blacklist/`. Browser tabs refresh one at a time (Web Locks), so they never reuse a revoked token. A rate limit or server error during refresh no longer signs the user out.
+- **Headers.** The frontend gets a strict Content Security Policy plus `X-Frame-Options`, `nosniff`, `Referrer-Policy` and `Permissions-Policy`. Uploaded media is served sandboxed, and nginx hides its version.
+- **The Telegram bot no longer holds the Docker socket.** It talks to `docker-socket-proxy`, which only allows listing containers, and it runs as a non-root user.
+- **Smaller fixes:** a comment can't be moved to another post, `CorsMiddleware` is in the right place, and Python dependencies are pinned to tested versions.
+- **Deploy** now runs `python manage.py migrate` before restarting. Run `python manage.py flushexpiredtokens` periodically (for example daily) to prune the token blacklist.
+
+`npm audit` and `pip-audit` report no known vulnerabilities. 130 backend and 169 frontend tests pass.
 
 ## Architecture
 

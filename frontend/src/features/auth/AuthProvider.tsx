@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { setUnauthorizedHandler } from "@/api/client";
+import { revokeSession, setUnauthorizedHandler } from "@/api/client";
 import { authApi, usersApi } from "@/api/endpoints";
 import { queryKeys } from "@/api/queryKeys";
 import { tokenStorage } from "@/api/tokenStorage";
@@ -18,6 +18,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
 
   const logout = useCallback(() => {
+    revokeSession();
     tokenStorage.clear();
     setHasSession(false);
     queryClient.clear();

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Pencil, Trash2 } from "lucide-react";
 import type { Post } from "@/api/types";
@@ -18,7 +18,15 @@ interface PostCardProps {
   onDeleted?: () => void;
 }
 
-export function PostCard({ post, detailed = false, onDeleted }: PostCardProps) {
+/**
+ * Memoized: cache updates keep untouched posts referentially equal, so liking
+ * one post re-renders only that card instead of the whole feed.
+ */
+export const PostCard = memo(function PostCard({
+  post,
+  detailed = false,
+  onDeleted,
+}: PostCardProps) {
   const me = useCurrentUser();
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -105,7 +113,7 @@ export function PostCard({ post, detailed = false, onDeleted }: PostCardProps) {
       />
     </Card>
   );
-}
+});
 
 interface IconButtonProps {
   label: string;

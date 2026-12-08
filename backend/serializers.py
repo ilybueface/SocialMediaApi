@@ -129,6 +129,11 @@ class CommentSerializers(serializers.ModelSerializer):
         ]
         extra_kwargs = {"post": {"required": False}}
 
+    def update(self, instance, validated_data):
+        # A comment stays on the post it was written for.
+        validated_data.pop("post", None)
+        return super().update(instance, validated_data)
+
 
 class StorySerializers(serializers.ModelSerializer):
     author = CustomSerializers(read_only=True)
