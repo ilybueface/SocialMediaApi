@@ -64,8 +64,8 @@ POSTGRES_PASSWORD=postgres
 POSTGRES_ENGINE=...
 POSTGRES_PORT=...
 SECRET_KEY=...
-TELEGRAMM_KEY=(your telegram token)
-TELEGRAMM_CHAT_ID=(your telegram id)
+TELEGRAM_BOT_TOKEN=(your telegram token)
+TELEGRAM_CHAT_ID=(your telegram id)
 ALLOWED_HOSTS=.....
 DEBUG=True or False(choose the mode yourself)
 ```
@@ -88,6 +88,8 @@ If the project is already running via `docker compose up`, execute the following
 docker compose exec web pytest
 ```
 
+The suite has 130 backend tests (pytest), 169 frontend unit tests (Vitest) and 3 end-to-end tests (Playwright). See [frontend/README.md](frontend/README.md#testing) for the frontend commands.
+
 ## Telegram Bot
 
 An **asynchronous Telegram bot** built with the **Aiogram 3.x** framework is integrated into the project. Its primary purpose is to simplify DevOps routines by providing basic infrastructure monitoring tools directly within the messenger.
@@ -95,7 +97,7 @@ An **asynchronous Telegram bot** built with the **Aiogram 3.x** framework is int
 ### Key Features:
 * **Container Monitoring:** Using the `/status` command, the bot checks the Docker environment and displays the current state of the containers (e.g., `running` or `exited`).
 * **Error Logging:** The bot automatically forwards logs with the **ERROR** severity level specifically caught during HTTP request processing (`django.request`). Manual errors logged outside the HTTP request lifecycle will not be sent to the chat.
-* **Access Control (Custom Handler):** Access to the bot is strictly restricted. A custom authentication handler ensures that the bot only processes commands sent by the specific owner (validated against `TELEGRAMM_CHAT_ID`).
+* **Access Control (Custom Handler):** Access to the bot is strictly restricted. A custom authentication handler ensures that the bot only processes commands sent by the specific owner (validated against `TELEGRAM_CHAT_ID`).
 
 ### Important Technical Considerations:
 * The `/status` command displays **only** the container statuses within Docker. There is no web-level application check (HTTP health check).
@@ -116,22 +118,18 @@ The project includes a complete Continuous Integration and Continuous Delivery (
 
 ## Celery + Redis
 
-The project is configured for asynchronous notification delivery. Instead of overloading the web server's main thread, operations that don’t need to block the response have been offloaded to dedicated background processes.
+Celery runs periodic maintenance jobs. `celery_beat` puts them into Redis on a schedule, and `celery_worker` runs them. Both run as a non-root user.
 
-### What is happening?
-When a user publishes a post, **the web server immediately returns a success response** without waiting for the notification to be processed. The actual delivery (`send_user_notification`) is pushed to Redis as a background task. The user receives an instant confirmation that their post is published, while a separate Celery worker process handles the simulated notification delivery by logging the message to the console in the background.
+| Task | Schedule | What it does |
+|---|---|---|
+| `delete_expired_stories` | hourly | Deletes stories older than 24 hours and their image files. The API hides them after 24 hours, so without this task the rows and images would stay in the database and on the media volume forever. |
+| `flush_expired_tokens` | daily | Deletes expired refresh tokens from the blacklist tables. Every token refresh adds rows there (see [Security](#security-hardening-with-claude-code)), and an expired token is rejected anyway. |
 
-### Why is it designed this way?
-* **Instant Response (UI/UX):** Outbound network requests introduce unpredictable latency. Moving this logic out of the request-response cycle ensures the user never experiences frozen screens.
-* **Production-Ready Retry Strategy:** Currently, the task simulates the delivery by logging it to the console. However, the error-handling configuration-! including `autoretry_for=(ConnectionError, Timeout)`, a limit of 20 retries, and an exponential backoff capped at 30 seconds-is intentionally pre-configured for a future production upgrade to a real HTTP request (e.g., integration with an external SMS or Email gateway).
-* **Database State Safety:** Tasks are dispatched strictly using `transaction.on_commit`. This guarantees that the notification message is sent to the broker only *after* the Django database transaction is successfully committed. Without this, a fast Celery worker could try to fetch a post that does not yet exist in the database.
-* **Production-Ready Security:** For security reasons, the Celery worker process runs as a non-root user within the container environment to mitigate privilege escalation risks.
+The schedule is `CELERY_BEAT_SCHEDULE` in `settings.py`, and the tasks are in `backend/tasks.py`.
 
-### What role does Redis play?
-**Redis acts as the message broker (the task queue).**
-* Django does not execute the `send_user_notification` function code directly. Instead, it serializes the function arguments into a lightweight message and drops it into Redis.
-* The message remains stored safely inside Redis until an available **Celery worker process** fetches it. 
-* *Note on reliability:* Under default Celery settings, tasks are acknowledged immediately upon receipt. This setup specifically protects against web server (Django) crashes while tasks are waiting in the queue, but does not guarantee delivery if the Celery worker process itself is abruptly terminated mid-execution.
+**Why notifications don't use Celery.** A like, comment or follow creates its notification in the same database transaction. It is one insert, so it doesn't slow the response. A background task could also run after the user has already unliked the post and create a notification for a like that no longer exists. Celery would make sense for sending notifications outside the app (email, push), which the project doesn't do yet.
+
+Redis is the message broker. It holds tasks until the worker takes them, so a restart of the web server or beat doesn't lose them. With the default settings a task is acknowledged as soon as the worker receives it, so a task can be lost if the worker is killed while running it. Both tasks only delete expired data and the next run cleans up anything missed, so this is acceptable here.
 
 
 ## Rate limiting (throttling)
@@ -187,7 +185,7 @@ The complete and interactive API documentation is available via Swagger UI once 
 I worked on this project together with [Claude Code](https://claude.com/claude-code). I set the tasks, reviewed the results and decided what goes into `main`. Claude Code explored the code, wrote the changes and tests, ran them, checked the result in the browser and committed. Details are in the sections below. In short:
 
 1. **Notifications:** likes, comments and follows now notify the author, with a notifications page and an unread badge in the frontend.
-2. **Frontend tests:** I had started the tests myself, and Claude Code finished the suite. It grew from 27 to 169 tests and covers every page, stories, the layout, the UI kit and the API client.
+2. **Frontend tests:** I had started the tests myself, and Claude Code finished the suite. It now has 169 tests and covers every page, stories, the layout, the UI kit and the API client.
 3. **UI components:** avatars fall back to initials when the picture is missing, and each user's avatar color now comes from their name. The feed re-renders only the post that changed.
 4. **nginx fix:** after the `web` container was recreated, the API returned 502 until nginx was restarted. nginx now looks up the backend on each request.
 5. **Security audit and fixes:**
@@ -199,7 +197,7 @@ I worked on this project together with [Claude Code](https://claude.com/claude-c
    - Pinned dependencies and added migrations to the deploy.
 6. **Branches:** work pushed to `notifications` after PR #2 was merged never reached `main`. It went in through PR #3.
 
-Checked: 130 backend tests, 169 frontend tests, linters, the production build, and the app running in Docker and opened in Chrome.
+Checked: all backend and frontend tests, linters, the production build, and the app running in Docker and opened in Chrome.
 
 ## Notifications (built with Claude Code)
 
@@ -211,19 +209,19 @@ The notifications feature was designed and implemented in one session with [Clau
 - Every link uses `on_delete=CASCADE`, so unliking, unfollowing or deleting a comment or post removes its notification too.
 - `NotificationViewSet`: list with pagination and `is_read` / `verb` filters, retrieve, delete, `unread_count`, `read` and `read_all`. Users only see their own notifications.
 - Notifications are written synchronously instead of through Celery: it is one insert, and an async task could run after the user has already unliked the post.
-- 13 pytest tests in `backend/test_notifications.py`. The OpenAPI schema (`docs/openapi.yml`) was regenerated.
+- Tests in `backend/test_notifications.py`. The OpenAPI schema (`docs/openapi.yml`) was regenerated.
 
 **Frontend**
 - A `/notifications` page: actor avatar with an icon for the kind of notification, post text or comment quote, relative time, unread highlight, "Mark all as read", "Load more", and loading, empty and error states.
 - An unread badge in the sidebar and a bell in the mobile header. The count is polled every 30 seconds and on window focus.
 - Opening a notification marks it read and goes to the post, or to the profile for a follow. Marking as read updates the UI immediately and rolls back if the request fails.
-- TypeScript types regenerated from the schema. 5 Vitest tests in `NotificationsPage.test.tsx`, and the Playwright test in `e2e/interactions.spec.ts` now checks that the author is notified.
+- TypeScript types regenerated from the schema. Vitest tests in `NotificationsPage.test.tsx`, and the Playwright test in `e2e/interactions.spec.ts` now checks that the author is notified.
 
-**Verified:** 79 backend tests, 27 frontend unit tests and 3 Playwright e2e tests pass against a real backend. The page was checked in the browser on desktop and mobile.
+**Verified:** the backend tests, the frontend unit tests and the Playwright tests pass against a real backend. The page was checked in the browser on desktop and mobile.
 
 ## Frontend tests and UI kit (with Claude Code)
 
-The frontend test suite was finished and the shared UI components were reviewed with [Claude Code](https://claude.com/claude-code). The suite grew from 27 to 163 Vitest tests in 33 files.
+The frontend test suite was finished and the shared UI components were reviewed with [Claude Code](https://claude.com/claude-code). After this session the suite had grown from 27 to 163 Vitest tests. Later sessions added more (see [Running tests](#running-tests) for the current numbers).
 
 **What Claude Code did**
 - Checked the test files that had already been started (all complete and passing), then listed the parts of the app that still had no tests.
@@ -234,7 +232,7 @@ The frontend test suite was finished and the shared UI components were reviewed 
 - `PostCard` is wrapped in `React.memo`. Posts the user didn't touch keep the same object in the cache, so liking one post now re-renders only that card instead of the whole feed.
 - Checked the bundle: pages and zod are already lazy-loaded, and the main chunk is 128 kB gzip, mostly React, the router and React Query. Lazy-loading the dialogs would save only 2–3 kB, so it was left as is.
 
-**Verified:** typecheck, lint, Prettier, the production build and all 163 frontend tests pass. It was not checked in the browser, because the backend wasn't running.
+**Verified:** typecheck, lint, Prettier, the production build and all frontend tests pass. It was not checked in the browser, because the backend wasn't running.
 
 
 ## Security hardening (with Claude Code)
@@ -246,9 +244,10 @@ A security audit was run with [Claude Code](https://claude.com/claude-code) agai
 - **Headers.** The frontend gets a strict Content Security Policy plus `X-Frame-Options`, `nosniff`, `Referrer-Policy` and `Permissions-Policy`. Uploaded media is served sandboxed, and nginx hides its version.
 - **The Telegram bot no longer holds the Docker socket.** It talks to `docker-socket-proxy`, which only allows listing containers, and it runs as a non-root user.
 - **Smaller fixes:** a comment can't be moved to another post, `CorsMiddleware` is in the right place, and Python dependencies are pinned to tested versions.
-- **Deploy** now runs `python manage.py migrate` before restarting. Run `python manage.py flushexpiredtokens` periodically (for example daily) to prune the token blacklist.
+- **Deploy** now runs `python manage.py migrate` before restarting. Expired blacklist entries are deleted daily by a Celery beat task (see [Celery + Redis](#celery--redis)).
+- **Tokens stay in `localStorage`** on purpose. This is a trade-off against XSS, limited by the CSP and short-lived tokens. See [frontend/README.md](frontend/README.md#why-the-tokens-are-in-localstorage).
 
-`npm audit` and `pip-audit` report no known vulnerabilities. 130 backend and 169 frontend tests pass.
+`npm audit` and `pip-audit` report no known vulnerabilities, and all tests pass.
 
 ## Architecture
 

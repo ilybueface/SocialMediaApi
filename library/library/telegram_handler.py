@@ -16,7 +16,7 @@ class TelegramLogHandler(logging.Handler):
         super().__init__()
         self.chat_id = chat_id
         self.bot = Bot(
-            token=os.getenv("TELEGRAMM_KEY"),
+            token=os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAMM_KEY"),
             default=DefaultBotProperties(parse_mode=ParseMode.HTML),
         )
 

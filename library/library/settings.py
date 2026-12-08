@@ -155,7 +155,7 @@ CACHES = {
 # Every refresh returns a new refresh token and blacklists the old one, so a
 # leaked refresh token stops working once the real client refreshes, and
 # logout (POST /api/token/blacklist/) revokes the session on the server.
-# Expired entries: `python manage.py flushexpiredtokens` (e.g. daily cron).
+# Expired entries are pruned by the `flush_expired_tokens` Celery beat task.
 SIMPLE_JWT = {
     "ROTATE_REFRESH_TOKENS": True,
     "BLACKLIST_AFTER_ROTATION": True,
@@ -198,7 +198,7 @@ LOGGING = {
         "telegram": {
             "level": "ERROR",
             "class": "library.library.telegram_handler.TelegramLogHandler",
-            "chat_id": os.getenv("TELEGRAMM_CHAT_ID"),
+            "chat_id": os.getenv("TELEGRAM_CHAT_ID") or os.getenv("TELEGRAMM_CHAT_ID"),
             "formatter": "simple",
         },
     },
@@ -223,6 +223,18 @@ CELERY_RESULT_SERIALIZER = "json"
 CELERY_TRACK_STARTED = True
 
 CELERY_TASK_TIME_LIMIT = 20 * 60
+
+# Run by the `celery_beat` service; the `celery_worker` service executes them.
+CELERY_BEAT_SCHEDULE = {
+    "delete-expired-stories": {
+        "task": "backend.tasks.delete_expired_stories",
+        "schedule": 60 * 60,  # hourly
+    },
+    "flush-expired-tokens": {
+        "task": "backend.tasks.flush_expired_tokens",
+        "schedule": 24 * 60 * 60,  # daily
+    },
+}
 
 # Internationalization
 # https://docs.djangoproject.com/en/6.0/topics/i18n/

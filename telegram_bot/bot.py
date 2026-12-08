@@ -13,8 +13,9 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-BOT_TOKEN = os.getenv("TELEGRAMM_KEY")
-ADMIN_ID = int(os.getenv("TELEGRAMM_CHAT_ID"))
+# TELEGRAMM_* are the old misspelled names, still read so existing .env files work.
+BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAMM_KEY")
+ADMIN_ID = int(os.getenv("TELEGRAM_CHAT_ID") or os.getenv("TELEGRAMM_CHAT_ID"))
 docker_client = docker.from_env(timeout=10)
 bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.MARKDOWN))
 

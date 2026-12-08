@@ -32,8 +32,7 @@ from rest_framework.exceptions import ValidationError
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema, OpenApiResponse
-from datetime import timedelta
-from .tasks import send_user_notification
+from .tasks import STORY_LIFETIME
 from .throttles import ActionScopedThrottleMixin
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework_simplejwt.views import (
@@ -134,17 +133,7 @@ class PostViewSet(ActionScopedThrottleMixin, viewsets.ModelViewSet):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     def perform_create(self, serializer):
-        post = serializer.save(author=self.request.user)
-
-        notification_text = (
-            f"Your post '{post.text[:10]}...' has been successfully published"
-        )
-
-        transaction.on_commit(
-            lambda: send_user_notification.apply_async(
-                args=[post.author.id, notification_text], countdown=10
-            )
-        )
+        serializer.save(author=self.request.user)
 
     def get_queryset(self):
         if self.action == "like" or self.action == "unlike":
@@ -337,7 +326,7 @@ class StoryViewSet(ActionScopedThrottleMixin, viewsets.ModelViewSet):
         serializer.save(author=self.request.user)
 
     def get_queryset(self):
-        delta = timezone.now() - timedelta(hours=24)
+        delta = timezone.now() - STORY_LIFETIME
         queryset = (
             Story.objects.filter(created_at__gte=delta)
             .select_related("author")

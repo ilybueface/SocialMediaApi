@@ -2,7 +2,6 @@ import pytest
 from django.urls import reverse
 from rest_framework.test import APIClient
 
-from . import views
 from .models import Comment, CustomUser, Favorite, Follow, Like, Post
 
 URL = "/backend/post/"
@@ -27,32 +26,6 @@ def test_feed_is_newest_first(user, second_user, auth_client):
     response = auth_client.get(URL)
 
     assert [p["id"] for p in response.data["results"]] == [second.id, first.id]
-
-
-@pytest.mark.django_db
-def test_create_post_schedules_notification_task(
-    user, auth_client, monkeypatch, django_capture_on_commit_callbacks
-):
-    calls = []
-    monkeypatch.setattr(
-        views.send_user_notification,
-        "apply_async",
-        lambda **kwargs: calls.append(kwargs),
-    )
-
-    with django_capture_on_commit_callbacks(execute=True):
-        response = auth_client.post(URL, {"text": "a long enough text"}, format="json")
-
-    assert response.status_code == 201
-    assert calls == [
-        {
-            "args": [
-                user.id,
-                "Your post 'a long eno...' has been successfully published",
-            ],
-            "countdown": 10,
-        }
-    ]
 
 
 @pytest.mark.django_db

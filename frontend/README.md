@@ -101,10 +101,22 @@ e2e/                # Playwright specs
 1. `POST /api/token/` returns an access token (5 minutes) and a refresh token (1 day). Both are kept in `localStorage`.
 2. `src/api/client.ts` adds `Authorization: Bearer <access>` to every request.
 3. On a `401`, the client refreshes the access token once and retries the request. Parallel requests share a single refresh call, so there are no refresh loops.
-4. If the refresh fails, the tokens are cleared, the query cache is reset and the user is sent to `/login`. After signing in they return to the page they were on.
-5. The current user comes from `GET /backend/user/me/`.
+4. Every refresh returns a new refresh token, and the backend blacklists the old one. Browser tabs refresh one at a time (Web Locks), so a tab never sends a token another tab has already rotated.
+5. If the refresh is rejected (`401`), the tokens are cleared, the query cache is reset and the user is sent to `/login`. After signing in they return to the page they were on. A rate limit or server error during refresh keeps the session.
+6. Logout clears the tokens and calls `POST /api/token/blacklist/`, so the refresh token stops working on the server too.
+7. The current user comes from `GET /backend/user/me/`.
 
-Logout only happens on the client, because the backend has no token blacklist.
+### Why the tokens are in `localStorage`
+
+This is a deliberate trade-off. Any script running on the page can read `localStorage`, so an XSS bug would leak the tokens. An `httpOnly` cookie would hide them from scripts, but then the API needs CSRF protection and cookie-based auth in DRF, and the API is also used by clients other than this browser app.
+
+What limits the risk:
+
+- A strict Content Security Policy (`script-src 'self'`, no inline scripts, `object-src 'none'`), set in `nginx/nginx.conf`.
+- User content is rendered only as text. The app never uses `dangerouslySetInnerHTML`.
+- The access token lives 5 minutes. A stolen refresh token stops working after the next rotation or logout, because the backend blacklists it.
+
+If the app ever renders user HTML or loads third-party scripts, the refresh token should move to an `httpOnly` cookie.
 
 ## Architecture
 
@@ -124,7 +136,7 @@ npm run test:e2e      # needs the backend on :8000; builds and serves the app on
 E2E_BASE_URL=http://localhost:5173 npm run test:e2e   # run against an already running dev server
 ```
 
-163 Vitest tests in 33 files. Page tests render the real router with a mocked `fetch` (`src/test/renderApp.tsx`, `src/test/fetchMock.ts`), so they go through routing, auth, React Query and the components together.
+169 Vitest tests in 33 files and 3 Playwright tests. Page tests render the real router with a mocked `fetch` (`src/test/renderApp.tsx`, `src/test/fetchMock.ts`), so they go through routing, auth, React Query and the components together.
 
 - **API and auth:** the API client (auth header, single refresh, logout on a failed refresh, error mapping, network errors), token storage, protected and guest routes, login and registration forms (redirects, client validation, backend field errors).
 - **Pages:** every state of the feed (loading, empty, error with retry, paging, optimistic like with rollback, Top tab, composer), post detail (comments, edit, delete, favorites, copy link), profile (follow with rollback), settings (profile, password, avatar upload), people search, favorites and notifications.

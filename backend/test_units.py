@@ -1,12 +1,20 @@
 """Unit tests for permissions, throttling, pagination, tasks and model constraints."""
 
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 from rest_framework.request import Request
 from rest_framework.test import APIRequestFactory
 from rest_framework.throttling import ScopedRateThrottle
+from rest_framework_simplejwt.token_blacklist.models import (
+    BlacklistedToken,
+    OutstandingToken,
+)
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from . import tasks
 from .models import Favorite, Follow, Like, Post, StoryView, Story
@@ -103,21 +111,50 @@ def test_pagination_second_page():
 # --- tasks ---------------------------------------------------------------
 
 
-def test_send_user_notification_prints_message(monkeypatch, capsys):
-    monkeypatch.setattr(tasks.time, "sleep", lambda _: None)
+@pytest.mark.django_db
+def test_delete_expired_stories_removes_old_stories_and_images(
+    user, tmp_path, settings
+):
+    settings.MEDIA_ROOT = tmp_path
+    old = Story.objects.create(
+        author=user, image=SimpleUploadedFile("old.gif", b"GIF89a", "image/gif")
+    )
+    Story.objects.filter(id=old.id).update(
+        created_at=timezone.now() - timedelta(hours=25)
+    )
+    fresh = Story.objects.create(author=user, text="fresh")
+    image_path = tmp_path / old.image.name
+    assert image_path.exists()
 
-    tasks.send_user_notification(7, "hello")
+    assert tasks.delete_expired_stories() == 1
 
-    assert capsys.readouterr().out == "Notifications for 7 - hello was sent\n"
+    assert list(Story.objects.values_list("id", flat=True)) == [fresh.id]
+    assert not image_path.exists()
 
 
-def test_send_user_notification_retries_on_network_errors():
-    task = tasks.send_user_notification
-    assert set(task.autoretry_for) == {
-        tasks.ConnectionError,
-        tasks.Timeout,
+@pytest.mark.django_db
+def test_flush_expired_tokens_keeps_live_tokens(user):
+    expired = RefreshToken.for_user(user)
+    live = RefreshToken.for_user(user)
+    OutstandingToken.objects.filter(jti=expired["jti"]).update(
+        expires_at=timezone.now() - timedelta(seconds=1)
+    )
+    expired.blacklist()
+
+    assert tasks.flush_expired_tokens() == 2  # the token and its blacklist row
+
+    assert list(OutstandingToken.objects.values_list("jti", flat=True)) == [live["jti"]]
+    assert not BlacklistedToken.objects.exists()
+
+
+def test_beat_schedules_maintenance_tasks():
+    from django.conf import settings
+
+    tasks_scheduled = {e["task"] for e in settings.CELERY_BEAT_SCHEDULE.values()}
+    assert tasks_scheduled == {
+        "backend.tasks.delete_expired_stories",
+        "backend.tasks.flush_expired_tokens",
     }
-    assert task.max_retries == 20
 
 
 # --- model constraints ---------------------------------------------------
