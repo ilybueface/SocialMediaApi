@@ -202,6 +202,21 @@ The notifications feature was designed and implemented in one session with [Clau
 
 **Verified:** 79 backend tests, 27 frontend unit tests and 3 Playwright e2e tests pass against a real backend. The page was checked in the browser on desktop and mobile.
 
+## Frontend tests and UI kit (with Claude Code)
+
+The frontend test suite was finished and the shared UI components were reviewed with [Claude Code](https://claude.com/claude-code). The suite grew from 27 to 163 Vitest tests in 33 files.
+
+**What Claude Code did**
+- Checked the test files that had already been started (all complete and passing), then listed the parts of the app that still had no tests.
+- Wrote tests for the app layout (`AppLayout.test.tsx`): sidebar links, the active section, search from the side panel, theme switch, the new post dialog and sign out.
+- Wrote tests for the story composer (`StoryComposerDialog.test.tsx`): text and image-only stories, removing the image, server errors and cancel. Added tests to `StoriesBar.test.tsx` for moving between authors' stories and closing the viewer.
+- Wrote 32 tests for the UI kit in `frontend/src/components/ui`: `Avatar`, `Button`, `Dialog`, `FormField`, `FormAlert`, `ImagePicker`, the empty, error and loading states, `Card` and `Skeleton`. They check rendering, props, mouse and keyboard interaction, and accessibility attributes.
+- `Avatar` now falls back to initials when the image fails to load. Its color is now picked from the whole name instead of its length, so names of the same length no longer all get the same color, and initials no longer split emoji. The logic lives in `avatarStyles.ts`.
+- `PostCard` is wrapped in `React.memo`. Posts the user didn't touch keep the same object in the cache, so liking one post now re-renders only that card instead of the whole feed.
+- Checked the bundle: pages and zod are already lazy-loaded, and the main chunk is 128 kB gzip, mostly React, the router and React Query. Lazy-loading the dialogs would save only 2–3 kB, so it was left as is.
+
+**Verified:** typecheck, lint, Prettier, the production build and all 163 frontend tests pass. It was not checked in the browser, because the backend wasn't running.
+
 
 ## Architecture
 

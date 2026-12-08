@@ -102,3 +102,71 @@ describe("FeedPage", () => {
     expect(await screen.findByText("Server error")).toBeInTheDocument();
   });
 });
+
+describe("FeedPage tabs and composer", () => {
+  it("asks for the most liked posts on the Top tab", async () => {
+    const fetchMock = backend((url) =>
+      url.includes("ordering=-likes_count")
+        ? json(page([makePost({ text: "Popular" })]))
+        : json(page([makePost({ text: "Recent" })])),
+    );
+    signIn();
+    renderApp("/");
+    await screen.findByText("Recent");
+
+    await userEvent.setup().click(screen.getByRole("tab", { name: "Top" }));
+
+    expect(await screen.findByText("Popular")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Top" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).includes("ordering=-likes_count")),
+    ).toBe(true);
+  });
+
+  it("publishes a post and links to it", async () => {
+    let sent: FormData | undefined;
+    backend(
+      () => json(page([])),
+      (url, init) => {
+        if (url === "/backend/post/" && init.method === "POST") {
+          sent = init.body as FormData;
+          return json(makePost({ id: 42, author: me, text: "Hi all" }), 201);
+        }
+        return json({}, 404);
+      },
+    );
+    signIn();
+    renderApp("/");
+    const user = userEvent.setup();
+    const button = await screen.findByRole("button", { name: "Post" });
+    expect(button).toBeDisabled();
+
+    await user.type(screen.getByLabelText("What's happening?"), "  Hi all ");
+    await user.click(button);
+
+    const toast = await screen.findByRole("status");
+    expect(toast).toHaveTextContent("Your post is live");
+    expect(within(toast).getByRole("link", { name: "View" })).toHaveAttribute(
+      "href",
+      "/posts/42",
+    );
+    expect(sent?.get("text")).toBe("Hi all");
+    expect(screen.getByLabelText("What's happening?")).toHaveValue("");
+  });
+
+  it("counts characters near the limit and blocks overly long posts", async () => {
+    backend(() => json(page([])));
+    signIn();
+    renderApp("/");
+    const field = await screen.findByLabelText("What's happening?");
+
+    await userEvent.setup().click(field);
+    await userEvent.setup().paste("a".repeat(2001));
+
+    expect(screen.getByText("2001/2000")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Post" })).toBeDisabled();
+  });
+});

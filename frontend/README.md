@@ -124,7 +124,14 @@ npm run test:e2e      # needs the backend on :8000; builds and serves the app on
 E2E_BASE_URL=http://localhost:5173 npm run test:e2e   # run against an already running dev server
 ```
 
-Unit tests cover the API client (auth header, single refresh, logout on a failed refresh, error mapping, network errors), the login and registration forms (redirects, client validation, backend field errors), and every state of the feed (loading, empty, error with retry, paging, optimistic like with rollback).
+163 Vitest tests in 33 files. Page tests render the real router with a mocked `fetch` (`src/test/renderApp.tsx`, `src/test/fetchMock.ts`), so they go through routing, auth, React Query and the components together.
+
+- **API and auth:** the API client (auth header, single refresh, logout on a failed refresh, error mapping, network errors), token storage, protected and guest routes, login and registration forms (redirects, client validation, backend field errors).
+- **Pages:** every state of the feed (loading, empty, error with retry, paging, optimistic like with rollback, Top tab, composer), post detail (comments, edit, delete, favorites, copy link), profile (follow with rollback), settings (profile, password, avatar upload), people search, favorites and notifications.
+- **Stories:** grouping, the viewer (first unseen story, keyboard navigation between stories and authors, view counts, delete, close) and the composer (text and image stories, server errors, cancel).
+- **Layout:** sidebar links and the active section, search from the side panel, theme switch, new post dialog, sign out.
+- **UI kit (`src/components/ui`):** `Avatar` (fallback to initials when the image fails), `Button` (type, variants, keyboard, loading state), `Dialog` (close button, backdrop, Escape, hidden title), `FormField` (label, hint, `aria-invalid`, accessible description), `ImagePicker` (preview, object URL cleanup), empty, error and loading states.
+- **Utilities and hooks:** schemas, server error mapping, post cache updates, date and count formatting, display names, debounce, theme and toasts.
 
 The Playwright tests register real users, then publish a post, follow, like and comment. They create a few accounts per run, and the backend allows 5 registrations per hour per IP.
 

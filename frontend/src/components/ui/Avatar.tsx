@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { cn } from "@/utils/cn";
+import { avatarInitials, avatarPalette } from "./avatarStyles";
 
 const sizes = {
   xs: "h-7 w-7 text-[11px]",
@@ -8,37 +10,47 @@ const sizes = {
   xl: "h-24 w-24 text-2xl sm:h-28 sm:w-28",
 } as const;
 
-const palettes = [
-  "from-violet-500 to-fuchsia-500",
-  "from-sky-500 to-indigo-500",
-  "from-emerald-500 to-teal-500",
-  "from-amber-500 to-orange-500",
-  "from-rose-500 to-pink-500",
-];
+export type AvatarSize = keyof typeof sizes;
 
 interface AvatarProps {
   src?: string | null;
   name: string;
-  size?: keyof typeof sizes;
+  size?: AvatarSize;
   className?: string;
 }
 
+/**
+ * Decorative user picture: callers always show the name next to it, so it is
+ * hidden from assistive technology. Falls back to initials when there is no
+ * image or it fails to load.
+ */
 export function Avatar({ src, name, size = "md", className }: AvatarProps) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const base = cn("shrink-0 rounded-full object-cover", sizes[size], className);
-  if (src) return <img src={src} alt="" className={base} loading="lazy" />;
 
-  const initials = name.slice(0, 2).toUpperCase();
-  const palette = palettes[name.length % palettes.length];
+  if (src && src !== failedSrc) {
+    return (
+      <img
+        src={src}
+        alt=""
+        className={base}
+        loading="lazy"
+        decoding="async"
+        onError={() => setFailedSrc(src)}
+      />
+    );
+  }
+
   return (
     <span
       aria-hidden="true"
       className={cn(
         base,
         "inline-flex items-center justify-center bg-gradient-to-br font-bold text-white",
-        palette,
+        avatarPalette(name),
       )}
     >
-      {initials}
+      {avatarInitials(name)}
     </span>
   );
 }
