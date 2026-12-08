@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { NavLink, Outlet } from "react-router";
-import { LogOut, Plus } from "lucide-react";
+import { Bell, LogOut, Plus } from "lucide-react";
 import { useAuth, useCurrentUser } from "@/features/auth/authContext";
+import { UnreadBadge } from "@/features/notifications/UnreadBadge";
 import { PostComposerDialog } from "@/features/posts/PostComposerDialog";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
@@ -10,6 +11,8 @@ import { Logo } from "./Logo";
 import { ThemeToggle } from "./ThemeToggle";
 import { navItems } from "./navItems";
 import { SearchAside } from "./SearchAside";
+
+const mobileItems = navItems.filter((item) => item.mobile);
 
 export function AppLayout() {
   const user = useCurrentUser();
@@ -37,7 +40,7 @@ export function AppLayout() {
             </span>
           </div>
           <nav aria-label="Main" className="flex flex-col gap-1">
-            {navItems.map(({ label, icon: Icon, to, end }) => (
+            {navItems.map(({ label, icon: Icon, to, end, unreadBadge }) => (
               <NavLink
                 key={label}
                 to={to(user.id)}
@@ -51,7 +54,12 @@ export function AppLayout() {
                   )
                 }
               >
-                <Icon className="h-6 w-6 shrink-0" aria-hidden="true" />
+                <span className="relative">
+                  <Icon className="h-6 w-6 shrink-0" aria-hidden="true" />
+                  {unreadBadge ? (
+                    <UnreadBadge className="absolute -top-1.5 -right-2" />
+                  ) : null}
+                </span>
                 <span className="hidden xl:inline">{label}</span>
               </NavLink>
             ))}
@@ -98,6 +106,19 @@ export function AppLayout() {
         <header className="border-border bg-bg/80 sticky top-0 z-30 flex items-center justify-between border-b px-4 py-3 backdrop-blur-xl md:hidden">
           <Logo />
           <div className="flex items-center">
+            <NavLink
+              to="/notifications"
+              aria-label="Notifications"
+              className={({ isActive }) =>
+                cn(
+                  "relative flex h-10 w-10 items-center justify-center rounded-full",
+                  isActive ? "text-accent" : "text-muted hover:text-text",
+                )
+              }
+            >
+              <Bell className="h-5 w-5" aria-hidden="true" />
+              <UnreadBadge className="absolute top-0.5 right-0" />
+            </NavLink>
             <ThemeToggle />
             <button
               type="button"
@@ -122,7 +143,7 @@ export function AppLayout() {
         aria-label="Main"
         className="border-border bg-surface/90 fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-xl md:hidden"
       >
-        {navItems.slice(0, 2).map(({ label, icon: Icon, to, end }) => (
+        {mobileItems.slice(0, 2).map(({ label, icon: Icon, to, end }) => (
           <MobileLink key={label} label={label} to={to(user.id)} end={end} icon={Icon} />
         ))}
         <button
@@ -133,7 +154,7 @@ export function AppLayout() {
         >
           <Plus className="h-6 w-6" aria-hidden="true" />
         </button>
-        {navItems.slice(2, 4).map(({ label, icon: Icon, to, end }) => (
+        {mobileItems.slice(2, 4).map(({ label, icon: Icon, to, end }) => (
           <MobileLink key={label} label={label} to={to(user.id)} end={end} icon={Icon} />
         ))}
       </nav>

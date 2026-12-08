@@ -1,5 +1,15 @@
 import { request, toFormData } from "./client";
-import type { Comment, Favorite, Post, PostPage, Story, TokenPair, User } from "./types";
+import type {
+  Comment,
+  Favorite,
+  Notification,
+  NotificationPage,
+  Post,
+  PostPage,
+  Story,
+  TokenPair,
+  User,
+} from "./types";
 
 export interface ProfileUpdate {
   first_name?: string;
@@ -107,4 +117,19 @@ export const favoritesApi = {
     }),
   remove: (id: number) =>
     request<undefined>(`/backend/favorite/${id}/`, { method: "DELETE" }),
+};
+
+export const notificationsApi = {
+  list: (page: number, signal?: AbortSignal) =>
+    request<NotificationPage>(`/backend/notification/${query({ page })}`, { signal }),
+  unreadCount: (signal?: AbortSignal) =>
+    request<{ unread_count: number }>("/backend/notification/unread_count/", {
+      signal,
+    }),
+  markRead: (id: number) =>
+    request<Notification>(`/backend/notification/${id}/read/`, { method: "POST" }),
+  markAllRead: () =>
+    request<{ marked_read: number }>("/backend/notification/read_all/", {
+      method: "POST",
+    }),
 };

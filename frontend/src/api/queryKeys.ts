@@ -9,4 +9,7 @@ export const queryKeys = {
   userSearch: (term: string) => ["users", "search", term] as const,
   stories: ["stories"] as const,
   favorites: ["favorites"] as const,
+  notifications: ["notifications"] as const,
+  notificationList: ["notifications", "list"] as const,
+  unreadCount: ["notifications", "unread"] as const,
 };
