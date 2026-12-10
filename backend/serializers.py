@@ -19,6 +19,7 @@ class CustomSerializers(serializers.ModelSerializer):
         fields = [
             "id",
             "username",
+            "password",
             "first_name",
             "last_name",
             "bio",
@@ -27,6 +28,21 @@ class CustomSerializers(serializers.ModelSerializer):
             "followers_count",
             "following_count",
         ]
+
+        extra_kwargs = {
+            "password": {"write_only": True},
+        }
+
+    def create(self, validated_data):
+        return CustomUser.objects.create_user(**validated_data)
+
+    def update(self, instance, validated_data):
+        password = validated_data.pop("password", None)
+        instance = super().update(instance, validated_data)
+        if password is not None:
+            instance.set_password(password)
+            instance.save(update_fields=["password"])
+        return instance
 
 
 class PostSerializers(serializers.ModelSerializer):

@@ -239,3 +239,33 @@ def test_like_is_throttled_per_user(user, auth_client, monkeypatch):
     assert auth_client.post(url + "like/").status_code == 201
     assert auth_client.delete(url + "unlike/").status_code == 204
     assert auth_client.post(url + "like/").status_code == 429
+
+
+@pytest.mark.django_db
+def test_register_with_password_can_obtain_token():
+    client = APIClient()
+    payload = {"username": "newcomer", "password": "S3cure-pass!"}
+
+    response = client.post("/backend/user/", payload, format="json")
+
+    assert response.status_code == 201
+    assert "password" not in response.data
+
+    db_user = CustomUser.objects.get(username="newcomer")
+    assert db_user.password != payload["password"]
+    assert db_user.check_password(payload["password"])
+
+    token_response = client.post("/api/token/", payload, format="json")
+    assert token_response.status_code == 200
+    assert "access" in token_response.data
+
+
+@pytest.mark.django_db
+def test_update_password_is_hashed(user, auth_client):
+    response = auth_client.patch(
+        f"/backend/user/{user.id}/", {"password": "N3w-pass!"}, format="json"
+    )
+
+    assert response.status_code == 200
+    user.refresh_from_db()
+    assert user.check_password("N3w-pass!")
