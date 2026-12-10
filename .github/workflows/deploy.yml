@@ -59,3 +59,4 @@ jobs:
             docker pull ghcr.io/ilybueface/socialmediaapi:latest
             docker pull ghcr.io/ilybueface/socialmediaapi-bot:latest
             docker compose -f docker-compose.prod.yml up -d --force-recreate 
+            docker compose -f docker-compose.prod.yml run --rm -T web python manage.py migrate --noinput

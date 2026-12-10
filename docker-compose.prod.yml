@@ -55,6 +55,7 @@ services:
       - redis_data:/data
 
 
+
   celery_worker:
     build: .
     user: "1000:1000"
