@@ -5,6 +5,8 @@
 
 REST API for a social media platform built with Django REST Framework.
 
+**🌐 Live demo:** [https://socialmediamrx.dev](https://socialmediamrx.dev) · **📖 Swagger UI:** [https://socialmediamrx.dev/api/docs/](https://socialmediamrx.dev/api/docs/)
+
 Users can view and share posts, subscribe to each other, share stories and like posts
 
 The API supports pagination, filtering, and sorting for all list endpoints
@@ -159,9 +161,17 @@ Limits are configured in `REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]` in `settings
 
 ## 🚀 API Documentation & Testing
 
-The complete and interactive API documentation is available via Swagger UI once the project is running:
+The complete and interactive API documentation is available via Swagger UI. Anyone can open the production instance and try the API right away:
 
-🔗 **[http://localhost:80/api/docs/](http://localhost:80/api/docs/)**
+- 🔗 **Production:** [https://socialmediamrx.dev/api/docs/](https://socialmediamrx.dev/api/docs/)
+- 🔗 **OpenAPI schema:** [https://socialmediamrx.dev/api/schema/](https://socialmediamrx.dev/api/schema/)
+- 🔗 **Local (after `docker compose up`):** [http://localhost:80/api/docs/](http://localhost:80/api/docs/)
+
+**Quick try-it-out flow in Swagger:**
+1. `POST /backend/user/` — register a new user.
+2. `POST /api/token/` — log in with those credentials and copy the `access` token.
+3. Click **Authorize** at the top of the page and paste the `access` token.
+4. Call any protected endpoint (create a post, like, follow, etc.).
 
 ### 🔒 Access & Permissions Note
 * **Without an Authentication Token:** You can only browse the available endpoints, view the API schema, and perform user registration (`/backend/user/`).
