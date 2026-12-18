@@ -5,7 +5,7 @@
 
 REST API for a social media platform built with Django REST Framework.
 
-**🌐 Live demo:** [https://socialmediamrx.dev](https://socialmediamrx.dev) · **📖 Swagger UI:** [https://socialmediamrx.dev/api/docs/](https://socialmediamrx.dev/api/docs/)
+**📖 Swagger UI:** [https://socialmediamrx.dev/api/docs/](https://socialmediamrx.dev/api/docs/)
 
 Users can view and share posts, subscribe to each other, share stories and like posts
 
